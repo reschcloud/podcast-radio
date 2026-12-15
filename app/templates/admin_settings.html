@@ -1,20 +1,25 @@
 {% extends "base.html" %}
 {% block content %}
   <section class="card settings-section">
-    <fieldset class="theme-switch">
-      <legend class="sr-only">{{ t("Theme") }}</legend>
-      <label><input type="radio" name="settings_theme" value="auto" data-theme-choice><span>{{ t("Auto") }}</span></label>
-      <label><input type="radio" name="settings_theme" value="dark" data-theme-choice><span>{{ t("Dark") }}</span></label>
-      <label><input type="radio" name="settings_theme" value="light" data-theme-choice><span>{{ t("Light") }}</span></label>
-    </fieldset>
-    <div class="field">
-      <label for="language-select">{{ t("Language") }}</label>
-      <select id="language-select">
-        {% for code, label in languages.items() %}
-          <option value="{{ code }}" {% if code == lang %}selected{% endif %}>{{ label }}</option>
-        {% endfor %}
-      </select>
+    <div class="appearance-grid">
+      <fieldset class="segmented">
+        <legend>{{ t("Theme") }}</legend>
+        <div class="segmented-track">
+          <label><input type="radio" name="settings_theme" value="auto" data-theme-choice><span>{{ t("Auto") }}</span></label>
+          <label><input type="radio" name="settings_theme" value="dark" data-theme-choice><span>{{ t("Dark") }}</span></label>
+          <label><input type="radio" name="settings_theme" value="light" data-theme-choice><span>{{ t("Light") }}</span></label>
+        </div>
+      </fieldset>
+      <fieldset class="segmented">
+        <legend>{{ t("Language") }}</legend>
+        <div class="segmented-track">
+          <label><input type="radio" name="language_choice" value="auto" data-language-choice {% if language_pref == "auto" %}checked{% endif %}><span>{{ t("Auto") }}</span></label>
+          <label><input type="radio" name="language_choice" value="en" data-language-choice {% if language_pref == "en" %}checked{% endif %}><span>{{ languages["en"] }}</span></label>
+          <label><input type="radio" name="language_choice" value="de" data-language-choice {% if language_pref == "de" %}checked{% endif %}><span>{{ languages["de"] }}</span></label>
+        </div>
+      </fieldset>
     </div>
+    <p class="hint">{{ t("Automatic follows the browser language.") }}</p>
   </section>
 
   <section class="card settings-section">
@@ -25,8 +30,9 @@
         <input id="episode_limit" name="episode_limit" type="number" min="0" max="1000" step="1" value="{{ episode_limit }}" required>
         <p class="hint">{{ t("Only the newest X episodes are kept per station (0 = unlimited); older ones are removed immediately.") }}</p>
       </div>
-      <label class="check">
+      <label class="switch">
         <input type="checkbox" name="prune_on_low_storage" value="1" {% if prune_on_low_storage %}checked{% endif %}>
+        <span class="switch-track" aria-hidden="true"></span>
         <span>{{ t("When storage is low, discard oldest episodes instead of pausing downloads") }}</span>
       </label>
       <p class="hint">{{ t("When enabled, each station can opt in or out of this behavior.") }}</p>
@@ -65,8 +71,9 @@
     {% else %}
       <form method="post" action="{{ root }}/admin/settings/update-check" class="form">
         <input type="hidden" name="_csrf" value="{{ csrf }}">
-        <label class="check">
+        <label class="switch">
           <input type="checkbox" name="enabled" value="1" {% if update_check_enabled %}checked{% endif %}>
+          <span class="switch-track" aria-hidden="true"></span>
           <span>{{ t("Check GitHub once a day for a new release") }}</span>
         </label>
         <div class="form-actions">

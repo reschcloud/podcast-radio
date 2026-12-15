@@ -18,7 +18,7 @@
 
   // ------------------------------------------------------------ appearance
   var themeInputs = document.querySelectorAll("input[data-theme-choice]");
-  var languageSelect = document.getElementById("language-select");
+  var languageInputs = document.querySelectorAll("input[data-language-choice]");
   var THEME_KEY = "podcast-radio.theme";
   var LANGUAGE_COOKIE = "podcast-radio.lang";
 
@@ -50,14 +50,19 @@
     });
   });
   markThemeInputs();
-  if (languageSelect) {
-    languageSelect.addEventListener("change", function () {
-      document.cookie =
-        LANGUAGE_COOKIE + "=" + encodeURIComponent(languageSelect.value) +
-        "; path=/; max-age=31536000; SameSite=Lax";
+  languageInputs.forEach(function (input) {
+    input.addEventListener("change", function () {
+      if (!input.checked) return;
+      if (input.value === "auto") {
+        document.cookie = LANGUAGE_COOKIE + "=; path=/; max-age=0; SameSite=Lax";
+      } else {
+        document.cookie =
+          LANGUAGE_COOKIE + "=" + encodeURIComponent(input.value) +
+          "; path=/; max-age=31536000; SameSite=Lax";
+      }
       window.location.reload();
     });
-  }
+  });
 
   // ------------------------------------------------------------ feed URL test
   var testButton = document.getElementById("test-feed-url");

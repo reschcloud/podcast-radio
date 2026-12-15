@@ -51,13 +51,15 @@
       {% if errors.slug %}<p class="field-error" id="err-slug">{{ errors.slug }}</p>{% endif %}
       <p class="hint">{{ t("The station is streamed at /stream/<slug>.mp3.") }}</p>
     </div>
-    <label class="check">
+    <label class="switch">
       <input type="checkbox" name="enabled" value="1" {% if form.enabled %}checked{% endif %}>
+      <span class="switch-track" aria-hidden="true"></span>
       <span>{{ t("Enabled") }}</span>
     </label>
     {% if prune_enabled %}
-      <label class="check">
+      <label class="switch">
         <input type="checkbox" name="prune_on_low_storage" value="1" {% if form.prune_on_low_storage %}checked{% endif %}>
+        <span class="switch-track" aria-hidden="true"></span>
         <span>{{ t("Discard this station's oldest episodes when storage is low") }}</span>
       </label>
       <p class="hint">{{ t("Only active while the global option is enabled in Settings.") }}</p>
