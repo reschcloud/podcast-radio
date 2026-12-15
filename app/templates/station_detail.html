@@ -5,18 +5,18 @@
       <div class="title-line">
         <h1 class="page-title">{{ station.title }}</h1>
         {% if station.enabled %}
-          <span class="badge" data-tone="ok"><span class="dot"></span>{{ t("Active") }}</span>
+          <span class="badge" data-tone="ok"><span class="dot"></span>{{ t("On") }}</span>
         {% else %}
-          <span class="badge" data-tone="idle"><span class="dot"></span>{{ t("Disabled") }}</span>
+          <span class="badge" data-tone="idle"><span class="dot"></span>{{ t("Off") }}</span>
         {% endif %}
       </div>
-      <p class="lead">{{ station.description }}</p>
+      {% if station.description %}<p class="lead">{{ station.description }}</p>{% endif %}
     </div>
     <a class="btn-ghost" href="{{ root }}/admin">{{ mdi("arrow-left") }} <span>{{ t("Stations") }}</span></a>
   </div>
 
   {% if errors %}
-    <div class="flash flash-error" role="alert">{{ t("Please check the marked fields.") }}</div>
+    <div class="flash flash-error" role="alert">{{ t("Check the marked fields.") }}</div>
   {% endif %}
 
   <section class="card">
@@ -40,7 +40,7 @@
         <p class="hint test-result" id="feed-url-result" role="status" aria-live="polite" hidden></p>
       </div>
       <div class="field">
-        <label for="slug">{{ t("Slug (URL name)") }}</label>
+        <label for="slug">{{ t("Short name (in the stream address)") }}</label>
         <input id="slug" name="slug" type="text" value="{{ form.slug }}" maxlength="60"
                pattern="[a-z0-9]+(?:-[a-z0-9]+)*"
                {% if errors.slug %}aria-invalid="true" aria-describedby="err-slug"{% endif %}>
@@ -50,13 +50,13 @@
       <label class="switch">
         <input type="checkbox" name="enabled" value="1" {% if form.enabled %}checked{% endif %}>
         <span class="switch-track" aria-hidden="true"></span>
-        <span>{{ t("Enabled") }}</span>
+        <span>{{ t("Station is on") }}</span>
       </label>
       {% if prune_enabled %}
         <label class="switch">
           <input type="checkbox" name="prune_on_low_storage" value="1" {% if form.prune_on_low_storage %}checked{% endif %}>
           <span class="switch-track" aria-hidden="true"></span>
-          <span>{{ t("Discard this station's oldest episodes when storage is low") }}</span>
+          <span>{{ t("Delete the oldest episodes of this station when storage is low") }}</span>
         </label>
       {% endif %}
       <div class="form-actions">
@@ -67,7 +67,10 @@
     <dl class="info-grid settings-info detail-info">
       <dt>{{ t("Stream URL") }}</dt><dd><code>{{ root }}/stream/{{ station.slug }}.mp3</code></dd>
       <dt>{{ t("Episodes") }}</dt>
-      <dd>{{ t("{ready} ready", ready=station.ready) }} · {{ t("{pending} pending", pending=station.pending) }} · {{ t("{failed} failed", failed=station.failed) }}</dd>
+      <dd id="episode-counts" data-status-url="{{ root }}/admin/stations/{{ station.id }}/status"
+          data-ready="{{ station.ready }}" data-pending="{{ station.pending }}" data-failed="{{ station.failed }}" data-total="{{ station.total }}">
+        {{ t("{ready} ready", ready=station.ready) }} · {{ t("{pending} pending", pending=station.pending) }} · {{ t("{failed} failed", failed=station.failed) }}
+      </dd>
       <dt>{{ t("Last refresh") }}</dt><dd>{{ station.last_refresh_at|dt }} ({{ station.last_refresh_at|ago }})</dd>
     </dl>
     {% if station.last_error %}
@@ -76,7 +79,7 @@
     <div class="action-row">
       <form method="post" action="{{ root }}/admin/stations/{{ station.id }}/refresh" class="inline-form">
         <input type="hidden" name="_csrf" value="{{ csrf }}">
-        <button type="submit" class="btn">{{ mdi("refresh") }} {{ t("Refresh now") }}</button>
+        <button type="submit" class="btn" data-busy-text="{{ t('Reading the feed…') }}">{{ mdi("refresh") }} {{ t("Refresh now") }}</button>
       </form>
       {% if station.failed > 0 %}
         <form method="post" action="{{ root }}/admin/stations/{{ station.id }}/retry" class="inline-form">
@@ -110,6 +113,9 @@
               <td>
                 {{ episode.title }}
                 {% if episode.error %}<div class="error-text">{{ episode.error }}</div>{% endif %}
+                {% if episode.status == "pending" and episode.next_attempt_at %}
+                  <div class="muted">{{ t("Next try: {when}", when=episode.next_attempt_at|dt) }}</div>
+                {% endif %}
               </td>
               <td class="nowrap">{{ episode.published_at|date }}</td>
               <td class="nowrap">{{ episode.duration_seconds|duration }}</td>
@@ -126,7 +132,7 @@
     </div>
   {% else %}
     <div class="card empty-state">
-      <p>{{ t("No episodes yet. Refresh the feed to load them.") }}</p>
+      <p>{{ t("No episodes yet. The app reads the feed in the background; episodes appear here automatically.") }}</p>
     </div>
   {% endif %}
 {% endblock %}

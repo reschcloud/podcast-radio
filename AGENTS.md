@@ -4,7 +4,7 @@ Instructions for coding agents working on Podcast Radio. This file is the single
 truth; `CLAUDE.md` only points here. Keep it current: when a command, an invariant or a
 convention changes, change it here in the same commit.
 
-Follows the reschcloud project standard 1.2
+Follows the reschcloud project standard 1.3
 (<https://github.com/reschcloud/project-template/blob/main/STANDARD.md>).
 
 ## Overview
@@ -42,9 +42,10 @@ PODCAST_RADIO_DATA_DIR=./data PODCAST_RADIO_SECRET_KEY=dev-secret-dev-secret-dev
 PODCAST_RADIO_DATA_DIR=./data PODCAST_RADIO_SECRET_KEY=dev-secret-dev-secret-dev-secret-dev \
 .venv/bin/alembic check
 
-# container: build and smoke test
+# container: build and smoke test (the image has no tests/; mount them read-only)
 docker compose -f compose.yaml -f compose.dev.yaml up -d --build
-docker compose run --rm app pytest
+docker compose -f compose.yaml -f compose.dev.yaml run --rm --entrypoint pytest \
+  -v ./tests:/app/tests:ro app -p no:cacheprovider
 
 # release (see "Release")
 ./scripts/release.sh X.Y.Z
@@ -56,19 +57,27 @@ docker compose run --rm app pytest
 
 ## Architecture
 
-- `app/main.py` – app factory, session middleware, login protection for `/admin`, security
-  headers (strict CSP), `/healthz`; starts the single background worker thread.
-- `app/models.py` + `app/migrations/` – SQLite schema: stations, episodes, per-station
-  playback state (`station_states`), admin users, key/value settings. Schema changes only
-  through Alembic migrations.
-- `app/feeds.py` – feed fetching (WordPress pagination `?paged=N`), feed parsing, download
-  queue, ffmpeg transcoding to one constant-bitrate MP3, ffprobe duration probing.
-- `app/playback.py` – one persistent shuffled live timeline per station and the paced MP3
-  stream generator with initial prebuffer burst.
+- `app/main.py` – app factory, session middleware (cookie marked Secure on HTTPS), login
+  protection for `/admin`, security headers (strict CSP), `/healthz` (503 when the database
+  is down or the enabled worker stopped or made no progress for 15 minutes); starts the
+  single background worker thread.
+- `app/config.py` – `.env`/environment settings (`PODCAST_RADIO_*`); `app/appsettings.py` –
+  runtime settings in the `settings` table; `app/db.py` – engine, SQLite pragmas, sessions,
+  migrations with pre-migration backup; `app/preflight.py` – readable config check before
+  Uvicorn starts; `app/healthcheck.py` – container healthcheck client; `app/util.py` –
+  slugs, sizes, durations; `app/icons.py` – MDI icon helper.
+- `app/models.py` + `app/migrations/` – SQLite schema: stations, episodes (with retry
+  counter), per-station playback state (`station_states`), key/value settings. Schema
+  changes only through Alembic migrations.
+- `app/feeds.py` – feed fetching (WordPress pagination `?paged=N`) with address check and
+  size/time limits, feed parsing, download queue with retries, ffmpeg transcoding to one
+  constant-bitrate MP3, ffprobe duration probing, storage guard and pruning.
+- `app/playback.py` – one persistent shuffled live timeline per station and the async,
+  paced MP3 stream generator with initial prebuffer burst.
 - `app/worker.py` – single background thread: due feed refreshes, pending downloads, daily
-  update check.
-- `app/web/` – routers (`player.py` public player + stream, `auth.py` login/logout,
-  `admin.py` station/settings management) and `common.py` template helpers; templates in
+  update check; restarts its loop after errors and reports progress for `/healthz`.
+- `app/web/` – routers (`player.py` public player, stream and now-playing endpoint,
+  `auth.py` login/logout, `admin.py` station/settings management) and `common.py` template helpers; templates in
   `app/templates/`, static JS/CSS in `app/static/`.
 - `app/i18n.py` + `app/locales/de.json` – English message IDs, German catalog.
   `tests/test_i18n.py` fails on missing, unused or placeholder-mismatched entries.
@@ -99,12 +108,18 @@ docker compose run --rm app pytest
   untranscoded files as `ready`; mixed codecs/bitrates break concatenation and offsets.
   Filenames are `<episode id>.mp3` for stability; the README "Archive" section documents the
   schema for operators.
-- **Streaming resilience is intentional** (ADR 0006): `iter_stream` sends the configured
-  prebuffer (`settings.prebuffer_seconds` in the database) immediately, then paces in real
-  time; the JS player
-  reconnects on `error`/`ended`/long stall. `resolve_live` keeps one live timeline per
-  station via `StationState.playlist_json`, `position`, `started_at`; appending playlist
-  rounds never trims the front because running streams keep using their snapshot.
+- **Streaming resilience is intentional** (ADR 0006, 0019): `iter_stream` is an async
+  generator; it sends the configured prebuffer (`prebuffer_seconds` in the database)
+  immediately, then paces with `asyncio.sleep`. Never block the event loop in it: database
+  and file access go through `run_in_threadpool`, and the stream route must not hold a
+  database session (`Depends(get_db)`) for the stream's lifetime. At most
+  `PODCAST_RADIO_MAX_STREAMS` streams run at once. The JS player reconnects on
+  `error`/`ended`/long stall; a pause (lock screen, headphones) stops it, play joins live.
+- **Live timeline** (ADR 0019): `resolve_live` keeps one timeline per station in
+  `StationState.playlist_json` as `{"base": n, "items": [...]}` plus `position` and
+  `started_at`. `base` is the absolute index of the first item; the front is trimmed and
+  `base` grows. Streams count absolute indices; `extend_playlist(station_id, known_end)`
+  appends a round only when the stored list ends at `known_end`.
 - **WordPress feeds:** older episodes are behind `?paged=N`; past the last page WordPress can
   return HTTP 404 with a valid empty RSS body, so feed parsing checks parsed content, not
   HTTP status. Pagination is skipped automatically for non-WordPress feeds.
@@ -121,10 +136,12 @@ docker compose run --rm app pytest
   `app/static/app.js`/`theme.js`; design tokens live in `app/static/style.css` (one text size,
   one accent, flat surfaces, status colors only for state per DESIGN.md).
 - **Playback state is per station and persistent** across restarts; deleting a station must
-  remove `data/media/<station id>` too (`feeds.remove_station_media`).
+  remove `data/media/<station id>` too (`feeds.remove_station_media`), and only after the
+  database commit.
 - **Runtime settings live in the database (`settings` table), editable in the GUI;**
   `prebuffer_seconds`, `refresh_minutes`, `download_limit_kbps` (0 = unlimited),
-  `min_free_mb`, `episode_limit`, `prune_on_low_storage`. On first start `seed_defaults`
+  `min_free_mb`, `episode_limit`, `prune_on_low_storage`, `allow_private_networks`,
+  `telegram_bot_token`, `telegram_chat_id`. On first start `seed_defaults`
   copies the current `.env`/config values into the DB (old `.env` values keep working as
   initial defaults); afterwards the DB value is authoritative. Bitrate/channels stay in
   `.env` because changing them only affects new transcodes and existing files are not
@@ -141,7 +158,18 @@ docker compose run --rm app pytest
   station form only while the global option is on). When storage is low and a pending episode
   exists, `feeds.prune_oldest_for_space` deletes the oldest ready episodes of eligible stations
   (by `published_at` then id) until storage is OK again; if disabled or nothing eligible is
-  left, downloads stay pending. This is separate from the episode-limit pruning.
+  left, downloads stay pending. It deletes nothing when all eligible episodes together are
+  smaller than the shortfall (`feeds.prune_shortfall`, ADR 0016). This is separate from the
+  episode-limit pruning. Low storage is logged once when it starts and once when it ends
+  (`feeds.log_storage_state`).
+- **Third-party hosts are untrusted** (ADR 0017): create HTTP clients for feeds and audio
+  with `feeds.http_client()` (address check on every hop, max 5 redirects) and read
+  bodies with `feeds.read_limited` or a size/deadline check; never `response.content` on
+  an unlimited response. ffmpeg input keeps `-protocol_whitelist file` and
+  `-format_whitelist`. Private addresses need the `allow_private_networks` setting.
+- **Download retries** (ADR 0018): temporary errors keep the episode `pending` with
+  `attempts` and `next_attempt_at`; `process_pending` only takes due episodes. Anything
+  that resets an episode to `pending` by hand also resets both columns.
 - **Transcoding:** `feeds.download_episode` writes the original source to `data/tmp/` only,
   runs `_transcode` (libmp3lame CBR, configured bitrate/channels, ID3 tags), then deletes the
   original. Only normalized MP3s live under `data/media/`; changing bitrate/channels does not
@@ -162,12 +190,19 @@ docker compose run --rm app pytest
   media and pre-migration backups. `setup.sh update` archives all of `data/`.
 - **Never commit `.env`, secrets, `data/`, `backups/` or real personal data.** The repo is
   public: no absolute or personal paths, user or server names in tracked files.
-- **Status dots in the top bar** (`app/web/common.py:_status_indicators`): orange if
-  pending/downloading episodes exist or an update is available; red if storage is low and
-  downloads are blocked (global prune off or no eligible episode to prune). The tooltip
-  lists the active reasons.
-- **Telegram notifications** never log the bot token (`httpx`/`httpcore` loggers are set to
-  WARNING in lifespan); `notify_disruption` throttles repeated keys via `notification_state`.
+- **Status dots in the top bar** (`app/web/common.py:_status_indicators`, ADR 0015): only
+  for a signed-in operator, link to the station list; orange if pending/downloading
+  episodes exist, an update is available or episodes were pruned in the last 24 hours; red
+  if storage is low and downloads are blocked (global prune off, no eligible episode, or
+  pruning cannot free enough). The tooltip lists the active reasons.
+- **Telegram notifications** (ADR 0015) never log the bot token (`httpx`/`httpcore`
+  loggers are set to WARNING in lifespan) and never send it to the browser: the settings
+  field is write-only (empty keeps the stored token). `notify_disruption` throttles repeated
+  keys via `notification_state`.
+- **Container** (ADR 0020): `compose.yaml` runs read-only with all capabilities dropped
+  except those the entrypoint needs for `chown` and `setpriv`. Do not write outside `/data`
+  and `/tmp`. The entrypoint trusts proxy headers from 127.0.0.1 and the Docker gateway or
+  `PODCAST_RADIO_TRUSTED_PROXIES`; the login limit counts failed logins per client address.
 - **Update check** follows STANDARD.md section 4: at most once a day, no request in a `dev`
   build, `User-Agent: podcast-radio/<version>`, silent on errors, off via
   `PODCAST_RADIO_UPDATE_CHECK=false` or the Settings switch.
@@ -179,9 +214,13 @@ docker compose run --rm app pytest
 
 - `pytest` covers feed pagination/parsing and `preview_feed` with `httpx.MockTransport`,
   station refresh deduplication, download/transcode with a generated tone (skipped if ffmpeg
-  is missing), live timeline advance/playlist extension, stream start, web routes (login,
-  CSRF, station CRUD, feed URL test endpoint, confirmation page, password change), the
-  update check, episode limit/storage/mix features and i18n catalog sync.
+  is missing), live timeline advance/trim/extension, async stream start and end, web routes
+  (login, CSRF, station CRUD and on/off, feed URL test endpoint, confirmation page,
+  settings), the update check, episode limit/storage/pruning/mix features, Telegram
+  notifications (`test_notify.py`), preflight, migrations against the models, podcast
+  search, limits and safeguards (`test_hardening.py`: private addresses, size caps,
+  retries, login limit, health check, stream limit, secure cookie) and i18n catalog sync.
+- Async generators are tested with `asyncio.run(...)`; no extra plugin.
 - Tests set `PODCAST_RADIO_*` env in `tests/conftest.py` before importing app modules and
   use a fresh temporary `data/` directory per test (engine/settings reset in fixtures).
 - Not tested automatically: real podcast feeds, real container build, `setup.sh` (test with
@@ -215,6 +254,25 @@ ADRs live in [`docs/adr/`](docs/adr/README.md), template `docs/adr/template.md`.
 
 - Language: code, comments, commit messages, this file and ADRs in English; GUI in German
   and English (keep both dictionaries in sync); README and release notes in German.
+- Wording (STANDARD.md section 9): English UI texts follow ASD-STE100 Simplified Technical
+  English, German texts the corresponding rules (tekom guideline "Regelbasiertes
+  Schreiben"). Instructions in the imperative (English) or infinitive (German), no
+  "please"/"bitte", active voice, one instruction per sentence, at most 20 words per
+  instruction and 25 per description, one term per thing. Fixed terms:
+
+  | English | German |
+  |---|---|
+  | station | Sender |
+  | episode | Folge |
+  | storage | Speicherplatz |
+  | download (verb) | herunterladen |
+  | on / off, switch on / switch off | ein / aus, einschalten / ausschalten |
+  | delete | löschen |
+  | pause (downloads) | anhalten |
+  | refresh (a feed) | aktualisieren |
+  | short name (slug) | Kurzname |
+  | stream address | Stream-Adresse |
+  | prebuffer | Vorlaufpuffer |
 <!-- REUSE-IgnoreStart -->
 - Every new source file starts with
   `SPDX-FileCopyrightText: 2026 Michael Resch` and
@@ -223,6 +281,8 @@ ADRs live in [`docs/adr/`](docs/adr/README.md), template `docs/adr/template.md`.
 <!-- REUSE-IgnoreEnd -->
 - New shipped third-party code (library, font, data set) goes into
   `THIRD_PARTY_NOTICES.md` with version, license and location of the license text.
-- The browser loads nothing from third parties; the server fetches only feeds/podcast audio
-  and the update check and sends nothing that identifies the installation.
+- The browser loads nothing from third parties. The server fetches only feeds/podcast
+  audio, the podcast search (Apple, switchable), the update check (switchable) and sends
+  Telegram messages only when the operator set them up; it sends nothing that identifies
+  the installation.
 - Do not change behavior described in an accepted ADR without writing a new ADR.

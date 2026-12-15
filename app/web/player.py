@@ -3,20 +3,44 @@
 
 from __future__ import annotations
 
+import threading
+from collections.abc import AsyncIterator
+
 from fastapi import APIRouter, Depends, Request
-from fastapi.responses import HTMLResponse, PlainTextResponse, StreamingResponse
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, StreamingResponse
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .. import feeds
-from ..db import get_db
+from ..config import get_settings
+from ..db import SessionLocal, get_db
 from ..i18n import t
 from ..mix import sync_mix_station
 from ..models import Episode, Station
-from ..playback import iter_stream, ready_ids
+from ..playback import current_episode_title, iter_stream, ready_ids
 from .common import render
 
 router = APIRouter()
+
+_active_streams = 0
+_streams_lock = threading.Lock()
+
+
+def active_streams() -> int:
+    return _active_streams
+
+
+async def _counted(stream: AsyncIterator[bytes]) -> AsyncIterator[bytes]:
+    """Count a stream from its first byte until it ends or the listener disconnects."""
+    global _active_streams
+    with _streams_lock:
+        _active_streams += 1
+    try:
+        async for chunk in stream:
+            yield chunk
+    finally:
+        with _streams_lock:
+            _active_streams -= 1
 
 
 @router.get("/", response_class=HTMLResponse)
@@ -35,6 +59,11 @@ def player_page(request: Request, db: Session = Depends(get_db)):
         .where(Station.enabled.is_(True), Station.is_mix.is_(False))
         .order_by(Station.title)
     ).all()
+    switched_off = db.scalar(
+        select(func.count())
+        .select_from(Station)
+        .where(Station.enabled.is_(False), Station.is_mix.is_(False))
+    )
     items = []
     for station in stations:
         station_counts = counts.get(station.id, {})
@@ -66,7 +95,7 @@ def player_page(request: Request, db: Session = Depends(get_db)):
                 "id": mix.id,
                 "slug": mix.slug,
                 "title": t("Mix"),
-                "description": t("All enabled stations, shuffled together."),
+                "description": t("All stations that are on, in random order."),
                 "ready": len(mix_ready_ids),
                 "pending": mix_pending,
                 "failed": 0,
@@ -79,21 +108,48 @@ def player_page(request: Request, db: Session = Depends(get_db)):
         "player.html",
         title=t("Stations"),
         stations=items,
+        switched_off=int(switched_off or 0),
         disk_low=feeds.storage_low(),
     )
 
 
+def _playable_station(slug: str) -> tuple[int, str] | None:
+    """Short database lookup; the session is closed before the stream starts."""
+    with SessionLocal() as db:
+        station = db.scalar(select(Station).where(Station.slug == slug, Station.enabled.is_(True)))
+        if station is None or not ready_ids(db, station.id):
+            return None
+        title = t("Mix") if station.is_mix else station.title
+        return station.id, title
+
+
 @router.get("/stream/{slug}.mp3")
-def stream_station(slug: str, db: Session = Depends(get_db)):
-    station = db.scalar(select(Station).where(Station.slug == slug, Station.enabled.is_(True)))
-    if station is None:
-        return PlainTextResponse("station not found", status_code=404)
-    if not ready_ids(db, station.id):
-        return PlainTextResponse("no episodes downloaded yet", status_code=404)
-    station_id = station.id
+def stream_station(slug: str):
+    found = _playable_station(slug)
+    if found is None:
+        return PlainTextResponse("station not found or no episodes downloaded yet", 404)
+    if _active_streams >= get_settings().max_streams:
+        return PlainTextResponse(
+            "too many listeners", status_code=503, headers={"Retry-After": "30"}
+        )
     headers = {
         "Cache-Control": "no-store, no-cache, must-revalidate",
         "X-Accel-Buffering": "no",
         "Accept-Ranges": "none",
     }
-    return StreamingResponse(iter_stream(station_id), media_type="audio/mpeg", headers=headers)
+    return StreamingResponse(
+        _counted(iter_stream(found[0])), media_type="audio/mpeg", headers=headers
+    )
+
+
+@router.get("/stream/{slug}/now")
+def now_playing(slug: str):
+    """Station and episode title that are live now (player and lock screen)."""
+    found = _playable_station(slug)
+    if found is None:
+        return JSONResponse({"station": None, "episode": None}, status_code=404)
+    station_id, title = found
+    return JSONResponse(
+        {"station": title, "episode": current_episode_title(station_id)},
+        headers={"Cache-Control": "no-store"},
+    )

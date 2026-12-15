@@ -1,4 +1,4 @@
-# 0013 – Prune oldest episodes on low storage (opt-in per station)
+# 0013 – Prune oldest episodes on low storage (global and per station)
 
 - Status: accepted
 - Date: 2026-12-15

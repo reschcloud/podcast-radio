@@ -275,6 +275,9 @@ def test_status_dots_for_pending_and_storage_limit(client, monkeypatch):
         )
         db.commit()
     page = client.get("/")
+    assert "status-dots" not in page.text  # listeners do not see the status dots
+    _login(client)
+    page = client.get("/")
     assert "status-dots" in page.text
     assert "status-dot orange" in page.text
     assert "1 download pending" in page.text
@@ -295,7 +298,7 @@ def test_status_dots_for_pending_and_storage_limit(client, monkeypatch):
     )
     page = client.get("/")
     assert "status-dot red" in page.text
-    assert "Storage limit reached" in page.text
+    assert "Storage is full" in page.text
 
 
 def test_status_dot_for_update_notice(client, monkeypatch):
@@ -310,6 +313,7 @@ def test_status_dot_for_update_notice(client, monkeypatch):
             command="./setup.sh update",
         ),
     )
+    _login(client)
     page = client.get("/")
     assert "status-dot orange" in page.text
     assert "Version 9.9.9 is available." in page.text
@@ -325,9 +329,10 @@ def test_status_dot_for_recently_pruned_episodes(client, monkeypatch):
         appsettings.set_setting(db, "storage_pruned_at", datetime.now(UTC).isoformat())
         appsettings.set_setting(db, "storage_pruned_count", "2")
         db.commit()
+    _login(client)
     page = client.get("/")
     assert "status-dot orange" in page.text
-    assert "2 episodes removed due to low storage" in page.text
+    assert "2 episodes deleted because storage is low" in page.text
 
 
 def test_telegram_settings_route(client):
@@ -367,18 +372,39 @@ def test_telegram_settings_route(client):
     with SessionLocal() as db:
         assert appsettings.get_setting(db, "telegram_chat_id") == "42"
 
+    # The stored token is never sent back to the browser.
+    page = client.get("/admin/settings")
+    assert "123:abc" not in page.text
+
+    # An empty token field keeps the stored token.
+    kept = client.post(
+        "/admin/settings/telegram",
+        data={
+            "_csrf": _csrf(page.text),
+            "telegram_bot_token": "",
+            "telegram_chat_id": "43",
+        },
+        follow_redirects=False,
+    )
+    assert kept.status_code == 303
+    with SessionLocal() as db:
+        assert appsettings.get_setting(db, "telegram_bot_token") == "123:abc"
+        assert appsettings.get_setting(db, "telegram_chat_id") == "43"
+
     cleared = client.post(
         "/admin/settings/telegram",
         data={
             "_csrf": _csrf(client.get("/admin/settings").text),
             "telegram_bot_token": "",
-            "telegram_chat_id": "",
+            "telegram_chat_id": "43",
+            "telegram_off": "1",
         },
         follow_redirects=False,
     )
     assert cleared.status_code == 303
     with SessionLocal() as db:
         assert appsettings.get_setting(db, "telegram_bot_token") == ""
+        assert appsettings.get_setting(db, "telegram_chat_id") == ""
 
 
 def test_stream_settings_route(client):

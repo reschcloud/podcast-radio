@@ -3,9 +3,10 @@
 
 """Telegram notifications for disruptions (feed/download failures, storage full).
 
-Configured in .env with PODCAST_RADIO_TELEGRAM_BOT_TOKEN and
-PODCAST_RADIO_TELEGRAM_CHAT_ID; empty values disable notifications. Repeated disruptions
-with the same key are throttled (default 60 minutes) via a small JSON state in settings.
+The bot token and chat ID are settings in the database (Settings -> Telegram in the GUI);
+empty values switch notifications off. The GUI never shows the stored token. Repeated
+disruptions with the same key are throttled (default 60 minutes) via a small JSON state
+in settings. See ADR 0015.
 """
 
 from __future__ import annotations

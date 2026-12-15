@@ -21,11 +21,11 @@
       {% endif %}
     </nav>
     <div class="topbar-right">
-      {% if status.tooltip %}
-        <span class="status-dots" tabindex="0" role="status" aria-label="{{ status.tooltip }}" data-tooltip="{{ status.tooltip }}">
+      {% if user and status and status.tooltip %}
+        <a class="status-dots" href="{{ root }}/admin" aria-label="{{ status.tooltip }}" data-tooltip="{{ status.tooltip }}">
           {% if status.orange %}<span class="status-dot orange"></span>{% endif %}
           {% if status.red %}<span class="status-dot red"></span>{% endif %}
-        </span>
+        </a>
       {% endif %}
       {% if user %}
         <form method="post" action="{{ root }}/logout" class="inline-form">

@@ -182,15 +182,16 @@ def test_prune_oldest_episode_on_low_storage(isolated, monkeypatch):
     calls = {"count": 0}
 
     def fake_info(settings=None):
+        # 19 % free: 10 bytes are missing until 20 %; station A can free 20 bytes.
         calls["count"] += 1
         return feeds.StorageInfo(
             total_bytes=1000,
-            used_bytes=900,
-            free_bytes=100,
+            used_bytes=810,
+            free_bytes=190,
             free_mb=0,
-            free_percent=10.0,
-            min_free_mb=500,
-            low=calls["count"] == 1,
+            free_percent=19.0,
+            min_free_mb=0,
+            low=calls["count"] <= 2,
         )
 
     monkeypatch.setattr(feeds, "storage_info", fake_info)
@@ -201,6 +202,37 @@ def test_prune_oldest_episode_on_low_storage(isolated, monkeypatch):
         assert old_a_id not in remaining
         assert new_a_id in remaining
         assert protected_b_id in remaining
+
+
+def test_prune_deletes_nothing_when_it_cannot_free_enough(isolated, monkeypatch):
+    settings = get_settings()
+    with SessionLocal() as db:
+        station = Station(slug="a", title="A", feed_url="https://example.org/a.xml")
+        db.add(station)
+        db.flush()
+        folder = settings.media_dir / str(station.id)
+        _add_ready_episode(
+            db, station.id, "one", datetime(2024, 1, 1, tzinfo=UTC), b"a" * 10, folder
+        )
+        db.commit()
+
+    # Backups or other files use the space: 300 bytes are missing, episodes have 10.
+    monkeypatch.setattr(
+        feeds,
+        "storage_info",
+        lambda settings=None: feeds.StorageInfo(
+            total_bytes=1000,
+            used_bytes=900,
+            free_bytes=100,
+            free_mb=0,
+            free_percent=10.0,
+            min_free_mb=0,
+            low=True,
+        ),
+    )
+    assert feeds.prune_oldest_for_space() == 0
+    with SessionLocal() as db:
+        assert db.scalar(select(Episode.id)) is not None
 
 
 def test_prune_disabled_globally_deletes_nothing(isolated, monkeypatch, tmp_path):
@@ -256,7 +288,7 @@ def test_player_shows_storage_warning(client, monkeypatch):
     monkeypatch.setattr(feeds, "storage_low", lambda settings=None: True)
     page = client.get("/")
     assert page.status_code == 200
-    assert "Low disk space" in page.text
+    assert "Low storage" in page.text
 
 
 def test_mix_station_exists_only_with_multiple_enabled_stations(isolated, client):

@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime, timedelta
 
 from app import feeds, playback
@@ -74,10 +75,51 @@ def test_iter_stream_starts_with_buffered_bytes(isolated):
     settings.prebuffer_seconds = 5
     payload = bytes(range(256)) * 40  # 10240 bytes, one second at 64k? duration fixed below
     station_id, _ = _make_station([payload], duration=1.0, size=len(payload))
-    generator = playback.iter_stream(station_id)
-    chunk = next(generator)
-    assert chunk
-    generator.close()
+
+    async def first_chunk() -> bytes:
+        generator = playback.iter_stream(station_id)
+        try:
+            return await anext(generator)
+        finally:
+            await generator.aclose()
+
+    assert asyncio.run(first_chunk())
+
+
+def test_iter_stream_ends_when_no_file_is_playable(isolated):
+    """Missing files must end the stream, not spin forever, and get downloaded again."""
+    payload = b"a" * 1000
+    station_id, episode_ids = _make_station([payload, payload], duration=10.0, size=1000)
+    settings = get_settings()
+    for path in (settings.media_dir / str(station_id)).iterdir():
+        path.unlink()
+
+    async def collect() -> list[bytes]:
+        return [chunk async for chunk in playback.iter_stream(station_id)]
+
+    assert asyncio.run(asyncio.wait_for(collect(), timeout=5)) == []
+    with SessionLocal() as db:
+        statuses = {db.get(Episode, eid).status for eid in episode_ids}
+    assert statuses == {"pending"}
+
+
+def test_playlist_trims_front_and_keeps_absolute_index(isolated):
+    payload = b"a" * 1000
+    station_id, episode_ids = _make_station([payload, payload, payload], duration=1.0, size=1000)
+    start = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
+    first = playback.resolve_live(station_id, start)
+    assert first is not None
+    later = playback.resolve_live(station_id, start + timedelta(seconds=400))
+    assert later is not None
+    assert later.base > 0
+    assert later.position <= playback.TRIM_AFTER
+    assert later.base + later.position >= 300
+    # A stream that reached the end of its snapshot extends the list exactly once.
+    end = later.base + len(later.playlist)
+    once = playback.extend_playlist(station_id, end)
+    twice = playback.extend_playlist(station_id, end)
+    assert once is not None and twice is not None
+    assert len(once[1]) == len(twice[1]) > len(later.playlist)
 
 
 def test_download_episode_transcodes_and_probes(isolated, tmp_path):

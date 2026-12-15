@@ -20,6 +20,7 @@ DEFAULTS: dict[str, str] = {
     "min_free_mb": "500",
     "telegram_bot_token": "",
     "telegram_chat_id": "",
+    "allow_private_networks": "false",
 }
 
 

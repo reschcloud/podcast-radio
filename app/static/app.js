@@ -129,6 +129,11 @@
         .then(function (result) {
           if (result.data && result.data.message) {
             show(Boolean(result.ok || result.data.ok), result.data.message);
+            var titleField = document.getElementById("title");
+            if (result.ok && result.data.title && titleField && !titleField.value.trim()) {
+              titleField.value = result.data.title;
+              titleField.dispatchEvent(new Event("input"));
+            }
           } else {
             show(false, tr("The URL test failed."));
           }
@@ -264,6 +269,62 @@
     });
   }
 
+  // ------------------------------------------------------------ busy buttons
+  // A submit button with data-busy-text shows that the server works (e.g. feed refresh).
+  document.addEventListener("submit", function (event) {
+    var button = event.submitter;
+    if (!button || !button.hasAttribute("data-busy-text")) return;
+    var text = button.getAttribute("data-busy-text");
+    window.setTimeout(function () {
+      button.disabled = true;
+      button.setAttribute("aria-busy", "true");
+      button.textContent = text;
+    }, 0);
+  });
+
+  // ------------------------------------------------------------ station status
+  // While episodes download, reload the station page when the counts change, unless the
+  // operator is editing the form.
+  var counts = document.getElementById("episode-counts");
+  if (counts && window.fetch) {
+    var formDirty = false;
+    document.querySelectorAll("form").forEach(function (form) {
+      form.addEventListener("input", function () {
+        formDirty = true;
+      });
+    });
+    var known = ["ready", "pending", "failed", "total"].map(function (key) {
+      return counts.getAttribute("data-" + key);
+    }).join("/");
+    var polls = 0;
+    var poll = function () {
+      polls += 1;
+      if (polls > 360 || formDirty) return;
+      fetch(counts.getAttribute("data-status-url"), {
+        credentials: "same-origin",
+        headers: { Accept: "application/json" },
+      })
+        .then(function (response) {
+          return response.ok ? response.json() : null;
+        })
+        .then(function (data) {
+          if (!data || !data.ok) return;
+          var now = [data.ready, data.pending, data.failed, data.total].join("/");
+          if (now !== known && !formDirty) {
+            window.location.reload();
+            return;
+          }
+          if (data.pending > 0 || data.total === 0) window.setTimeout(poll, 5000);
+        })
+        .catch(function () {
+          window.setTimeout(poll, 15000);
+        });
+    };
+    if (counts.getAttribute("data-pending") !== "0" || counts.getAttribute("data-total") === "0") {
+      window.setTimeout(poll, 5000);
+    }
+  }
+
   // ------------------------------------------------------------ update hint
   var hint = document.querySelector(".update-hint");
   var dismissButton = document.getElementById("dismiss-update");
@@ -293,6 +354,9 @@
   // ------------------------------------------------------------ player
   var audio = document.getElementById("player");
   var statusElement = document.getElementById("player-status");
+  var nowElement = document.getElementById("now-playing");
+  var stopButton = document.getElementById("stop-button");
+  var media = "mediaSession" in navigator ? navigator.mediaSession : null;
   var stationButtons = Array.prototype.slice.call(
     document.querySelectorAll(".station-btn")
   );
@@ -304,6 +368,9 @@
   var stallTimer = null;
   var reconnectAttempt = 0;
   var glowState = null;
+  var lastStation = null;
+  var nowTimer = null;
+  var switchedAt = 0;
 
   function setStatus(key) {
     if (statusElement) statusElement.textContent = tr(key);
@@ -354,9 +421,80 @@
     });
   }
 
+  function setPlaybackState(state) {
+    if (!media) return;
+    try {
+      media.playbackState = state;
+    } catch (e) {
+      /* not supported */
+    }
+  }
+
+  function showNowPlaying(station, episode) {
+    if (nowElement) {
+      nowElement.hidden = !episode;
+      nowElement.textContent = episode ? tr("Now: {title}", { title: episode }) : "";
+    }
+    if (media && window.MediaMetadata) {
+      media.metadata = new window.MediaMetadata({
+        title: episode || station,
+        artist: station,
+        album: "Podcast Radio",
+        artwork: [{ src: "static/favicon.svg", sizes: "any", type: "image/svg+xml" }],
+      });
+    }
+  }
+
+  function refreshNowPlaying() {
+    if (nowTimer) {
+      window.clearTimeout(nowTimer);
+      nowTimer = null;
+    }
+    if (!currentStation || !wantPlay || !window.fetch) return;
+    var station = currentStation;
+    var title = station.getAttribute("data-title") || "";
+    fetch(station.getAttribute("data-now-url"), { headers: { Accept: "application/json" } })
+      .then(function (response) {
+        return response.ok ? response.json() : null;
+      })
+      .then(function (data) {
+        if (station !== currentStation) return;
+        showNowPlaying(title, data && data.episode ? data.episode : "");
+      })
+      .catch(function () {
+        /* keep the last title */
+      })
+      .finally(function () {
+        if (station === currentStation && wantPlay) {
+          nowTimer = window.setTimeout(refreshNowPlaying, 60000);
+        }
+      });
+  }
+
+  function stopPlayback() {
+    wantPlay = false;
+    clearTimers();
+    if (nowTimer) {
+      window.clearTimeout(nowTimer);
+      nowTimer = null;
+    }
+    switchedAt = Date.now();
+    audio.pause();
+    audio.removeAttribute("src");
+    audio.load();
+    glowState = null;
+    markActive(null);
+    currentStation = null;
+    if (stopButton) stopButton.hidden = true;
+    if (nowElement) nowElement.hidden = true;
+    setStatus("Stopped. Select a station to listen again.");
+    setPlaybackState("paused");
+  }
+
   function startPlayback() {
     if (!currentStation) return;
     try {
+      switchedAt = Date.now();
       audio.src = streamUrl();
       audio.load();
       var promise = audio.play();
@@ -366,7 +504,9 @@
             wantPlay = false;
             glowState = null;
             markActive(null);
-            setStatus("Paused");
+            currentStation = null;
+            if (stopButton) stopButton.hidden = true;
+            setStatus("The browser blocked the start. Select the station again.");
           } else {
             scheduleReconnect();
           }
@@ -380,7 +520,7 @@
   function scheduleReconnect() {
     if (!currentStation || !wantPlay || reconnectTimer) return;
     clearTimers();
-    setStatus("Connection lost – reconnecting…");
+    setStatus("Connection lost. Connecting again…");
     setGlowState("buffering");
     var delay = Math.min(1000 * Math.pow(2, reconnectAttempt), 10000);
     reconnectAttempt += 1;
@@ -407,17 +547,47 @@
     wantPlay = true;
     glowState = null;
     currentStation = button;
+    lastStation = button;
     markActive(button);
+    if (stopButton) stopButton.hidden = false;
     setStatus("Connecting…");
     setGlowState("buffering");
+    showNowPlaying(button.getAttribute("data-title") || "", "");
     startPlayback();
   }
 
   stationButtons.forEach(function (button) {
     button.addEventListener("click", function () {
-      selectStation(button);
+      // Tapping the station that plays stops it.
+      if (button === currentStation && wantPlay) {
+        stopPlayback();
+      } else {
+        selectStation(button);
+      }
     });
   });
+  if (stopButton) stopButton.addEventListener("click", stopPlayback);
+
+  function firstPlayable() {
+    for (var i = 0; i < stationButtons.length; i += 1) {
+      if (!stationButtons[i].disabled) return stationButtons[i];
+    }
+    return null;
+  }
+
+  if (media) {
+    var resume = function () {
+      var target = lastStation || firstPlayable();
+      if (target) selectStation(target);
+    };
+    try {
+      media.setActionHandler("play", resume);
+      media.setActionHandler("pause", stopPlayback);
+      media.setActionHandler("stop", stopPlayback);
+    } catch (e) {
+      /* action not supported */
+    }
+  }
 
   audio.addEventListener("playing", function () {
     reconnectAttempt = 0;
@@ -427,6 +597,16 @@
     }
     setGlowState("playing");
     setStatus("Live");
+    setPlaybackState("playing");
+    refreshNowPlaying();
+  });
+  // A pause from the lock screen, headphones or the browser ends the live stream; play
+  // again joins at the live position.
+  audio.addEventListener("pause", function () {
+    if (!wantPlay || Date.now() - switchedAt < 1000) return;
+    // The stream ended or broke: the "ended"/"error" handlers reconnect.
+    if (audio.ended || audio.error) return;
+    stopPlayback();
   });
   audio.addEventListener("waiting", function () {
     if (!currentStation || !wantPlay) return;

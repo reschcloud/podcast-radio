@@ -45,6 +45,7 @@ class Settings(BaseSettings):
     feed_timeout_seconds: int = 30
     download_timeout_seconds: int = 120
     worker_interval_seconds: int = 15
+    max_streams: int = 50
 
     @field_validator("tz")
     @classmethod
@@ -84,6 +85,13 @@ class Settings(BaseSettings):
     def _valid_refresh(cls, value: int) -> int:
         if value < 5:
             raise ValueError("PODCAST_RADIO_REFRESH_MINUTES must be at least 5")
+        return value
+
+    @field_validator("max_streams")
+    @classmethod
+    def _valid_max_streams(cls, value: int) -> int:
+        if not 1 <= value <= 10000:
+            raise ValueError("PODCAST_RADIO_MAX_STREAMS must be between 1 and 10000")
         return value
 
     @field_validator("search_country")

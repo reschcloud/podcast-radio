@@ -17,6 +17,28 @@ services:
       - "${PODCAST_RADIO_BIND:-127.0.0.1}:${PODCAST_RADIO_PORT:-8000}:8000"
     volumes:
       - ./data:/data
+    # Hardening: read-only image, no extra privileges. The entrypoint starts as root
+    # only to fix the owner of data/ and then runs the app as uid 1000.
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+      - SETGID
+      - SETUID
+    pids_limit: 256
+    mem_limit: 1g
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     healthcheck:
       # /healthz answers 200 when the app is ready (database reachable, migrations done).
       test: ["CMD", "python", "-m", "app.healthcheck"]

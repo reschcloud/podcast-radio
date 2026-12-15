@@ -3,10 +3,10 @@
   <section class="card narrow-card">
     <h1>{{ t("Sign in") }}</h1>
     {% if expired %}
-      <div class="flash flash-warn">{{ t("Your session has expired. Sign in again.") }}</div>
+      <div class="flash flash-warn">{{ t("The session has expired. Sign in again.") }}</div>
     {% endif %}
     {% if error %}
-      <div class="flash flash-error">{{ error }}</div>
+      <div class="flash flash-error" role="alert">{{ error }}</div>
     {% endif %}
     <form method="post" action="{{ root }}/login" class="form">
       <input type="hidden" name="_csrf" value="{{ csrf }}">

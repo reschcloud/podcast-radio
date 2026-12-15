@@ -7,7 +7,7 @@ go into an ADR.
 
 - [ ] Optional OPML import for adding many podcast feeds at once.
 - [ ] Show per-station active listener count (optional diagnostics).
-- [ ] Re-encode existing episodes when bitrate/channels change (ADR 0006 mentions the gap).
+- [ ] Re-encode existing episodes when bitrate/channels change (ADR 0006 and ADR 0014 name the gap).
 
 ## Later
 

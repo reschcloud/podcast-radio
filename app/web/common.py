@@ -137,35 +137,22 @@ def _status_indicators() -> dict:
     info = feeds.storage_info()
     storage_blocked = False
     if info.low:
-        if prune_enabled:
-            with SessionLocal() as db:
-                eligible = db.scalar(
-                    select(Episode.id)
-                    .join(Station, Station.id == Episode.station_id)
-                    .where(
-                        Episode.status == "ready",
-                        Episode.filename.is_not(None),
-                        Station.is_mix.is_(False),
-                        Station.prune_on_low_storage.is_(True),
-                    )
-                    .limit(1)
-                )
-            storage_blocked = eligible is None
-        else:
-            storage_blocked = True
+        # Blocked: pruning is off, or deleting all eligible episodes cannot free enough.
+        shortfall, eligible = feeds.prune_shortfall()
+        storage_blocked = not prune_enabled or eligible == 0 or eligible < shortfall
     notice = updatecheck.notice()
     parts: list[str] = []
     if storage_blocked:
-        parts.append(t("Storage limit reached – new episodes cannot be downloaded."))
+        parts.append(t("Storage is full. The app cannot download new episodes."))
     if pending:
         parts.append(
             t("1 download pending") if pending == 1 else t("{n} downloads pending", n=pending)
         )
     if pruned_recent:
         parts.append(
-            t("1 episode removed due to low storage")
+            t("1 episode deleted because storage is low")
             if pruned_count == 1
-            else t("{n} episodes removed due to low storage", n=pruned_count)
+            else t("{n} episodes deleted because storage is low", n=pruned_count)
         )
     if notice is not None:
         parts.append(t("Version {version} is available.", version=notice.version))
@@ -247,7 +234,11 @@ def render(request: Request, name: str, *, status_code: int = 200, **context) ->
     preference = request.cookies.get(i18n.COOKIE, "auto")
     context.setdefault("language_pref", preference if preference in i18n.LANGUAGES else "auto")
     context.setdefault("podcast_search_enabled", get_settings().podcast_search)
-    context.setdefault("status", _status_indicators())
+    # Status dots are for the operator only; listeners cannot act on them.
+    if context["user"]:
+        context.setdefault("status", _status_indicators())
+    else:
+        context.setdefault("status", None)
     return templates.TemplateResponse(
         request=request, name=name, context=context, status_code=status_code
     )

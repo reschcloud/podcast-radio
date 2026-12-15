@@ -8,7 +8,7 @@
   </div>
 
   {% if errors %}
-    <div class="flash flash-error" role="alert">{{ t("Please check the marked fields.") }}</div>
+    <div class="flash flash-error" role="alert">{{ t("Check the marked fields.") }}</div>
   {% endif %}
 
   <form method="post" class="card form" action="{% if station_id %}{{ root }}/admin/stations/{{ station_id }}/edit{% else %}{{ root }}/admin/stations/new{% endif %}">
@@ -44,9 +44,9 @@
       <p class="hint test-result" id="feed-url-result" role="status" aria-live="polite" hidden></p>
     </div>
     <div class="field">
-      <label for="slug">{{ t("Slug (URL name)") }}</label>
+      <label for="slug">{{ t("Short name (in the stream address)") }}</label>
       <input id="slug" name="slug" type="text" value="{{ form.slug }}" maxlength="60"
-             pattern="[a-z0-9]+(?:-[a-z0-9]+)*" placeholder="{{ t('Generated from the title if empty') }}"
+             pattern="[a-z0-9]+(?:-[a-z0-9]+)*" placeholder="{{ t('Empty: made from the title') }}"
              {% if errors.slug %}aria-invalid="true" aria-describedby="err-slug"{% endif %}>
       {% if errors.slug %}<p class="field-error" id="err-slug">{{ errors.slug }}</p>{% endif %}
       <p class="hint">{{ t("Stream URL") }}: <code id="slug-preview" data-prefix="{{ root }}">{{ root }}/stream/{{ form.slug or "…" }}.mp3</code></p>
@@ -54,18 +54,18 @@
     <label class="switch">
       <input type="checkbox" name="enabled" value="1" {% if form.enabled %}checked{% endif %}>
       <span class="switch-track" aria-hidden="true"></span>
-      <span>{{ t("Enabled") }}</span>
+      <span>{{ t("Station is on") }}</span>
     </label>
     {% if prune_enabled %}
       <label class="switch">
         <input type="checkbox" name="prune_on_low_storage" value="1" {% if form.prune_on_low_storage %}checked{% endif %}>
         <span class="switch-track" aria-hidden="true"></span>
-        <span>{{ t("Discard this station's oldest episodes when storage is low") }}</span>
+        <span>{{ t("Delete the oldest episodes of this station when storage is low") }}</span>
       </label>
-      <p class="hint">{{ t("Only active while the global option is enabled in Settings.") }}</p>
+      <p class="hint">{{ t("Works only while this option is on in Settings.") }}</p>
     {% endif %}
     <div class="form-actions">
-      <button type="submit" class="btn">{{ t("Save") }}</button>
+      <button type="submit" class="btn" data-busy-text="{{ t('Saving…') }}">{{ t("Save") }}</button>
       <a class="btn-ghost" href="{% if station_id %}{{ root }}/admin/stations/{{ station_id }}{% else %}{{ root }}/admin{% endif %}">{{ t("Cancel") }}</a>
     </div>
   </form>

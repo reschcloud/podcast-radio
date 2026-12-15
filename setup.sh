@@ -386,13 +386,27 @@ with_root_fallback() {  # run a command; on failure (files owned by containers) 
   $AS_ROOT "$@"
 }
 
+check_backup_space() {  # check_backup_space PATHS…: stop when the backup does not fit on the disk
+  need_kb=$(du -sk "$@" 2>/dev/null | awk '{ s += $1 } END { print s + 0 }')
+  space=$(df -Pk backups | awk 'NR == 2 { print $2 " " $4 }')
+  total_kb=${space% *}; free_kb=${space#* }
+  total_kb=${total_kb:-0}; free_kb=${free_kb:-0}
+  [ "$free_kb" -gt "$need_kb" ] \
+    || die "Not enough free space for a backup: about $((need_kb / 1024)) MB needed, $((free_kb / 1024)) MB free. Delete old files in backups/ and try again."
+  if [ "$total_kb" -gt 0 ] && [ $(((free_kb - need_kb) * 100 / total_kb)) -lt 20 ]; then
+    warn "After this backup less than 20 % of the disk is free. The app pauses downloads below that – delete old backups in backups/ if you do not need them."
+  fi
+}
+
 tar_backup() {  # tar_backup NAME → prints the archive path; stops the containers while copying
   mkdir -p backups
   file="backups/$1-$(date +%Y%m%d-%H%M%S).tar.gz"
-  running=$($COMPOSE ps -q 2>/dev/null || true)
-  [ -z "$running" ] || $COMPOSE stop >/dev/null 2>&1
   paths=".env compose.yaml"
   for d in $DATA_DIRS; do [ -e "$d" ] && paths="$paths $d"; done
+  # shellcheck disable=SC2086  # paths is a list
+  check_backup_space $paths
+  running=$($COMPOSE ps -q 2>/dev/null || true)
+  [ -z "$running" ] || $COMPOSE stop >/dev/null 2>&1
   # shellcheck disable=SC2086  # paths is a list
   if ! with_root_fallback tar czpf "$file" $paths; then
     rm -f "$file"
@@ -417,7 +431,6 @@ prune_backups() {
     | tail -n +"$((KEEP_BACKUPS + 1))" \
     | while read -r old; do rm -f "$old"; done
 }
-
 
 offer_remove_old_images() {  # offer_remove_old_images X.Y.Z: clean up old app image tags after update/rollback
   current="$1"

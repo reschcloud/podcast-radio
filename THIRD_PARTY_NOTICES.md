@@ -24,7 +24,12 @@ Libraries installed as dependencies at build time:
 
 - MIT, BSD, Apache-2.0, PSF-2.0 and similar permissive licenses are compatible with the
   EUPL-1.2; their notices are kept above.
-- No GPL-only, AGPL, SSPL, Commons Clause or proprietary package is shipped.
+- No AGPL, SSPL, Commons Clause or proprietary package is shipped. No GPL-only Python
+  package is shipped.
+- The container image contains `ffmpeg` from Debian (`apt-get install ffmpeg`). The app
+  calls it as a separate program and does not link it. The Debian build includes GPL and
+  LGPL components; its license texts are in `/usr/share/doc/ffmpeg*/copyright` in the
+  image, and the source is available from Debian.
 
 The visual tokens in `app/static/style.css` follow the author's own project template
 (`DESIGN.md`) and are relicensed under the EUPL-1.2.

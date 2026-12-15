@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block content %}
   {% if disk_low %}
-    <div class="flash flash-warn player-warning" role="status">{{ t("Low disk space – new downloads are paused.") }}</div>
+    <div class="flash flash-warn player-warning" role="status">{{ t("Low storage. New downloads are paused.") }}</div>
   {% endif %}
   {% if stations %}
     <div class="stations" id="stations">
@@ -10,23 +10,44 @@
           <button type="button" class="station-btn"
                   data-station-id="{{ station.id }}"
                   data-stream-url="{{ root }}{{ station.stream_url }}"
+                  data-now-url="{{ root }}/stream/{{ station.slug }}/now"
                   data-title="{{ station.title }}"
                   aria-pressed="false"
-                  {% if station.ready == 0 %}disabled title="{{ t('This station has no downloaded episodes yet.') }}"{% endif %}>
+                  {% if station.ready == 0 %}disabled aria-describedby="station-note-{{ station.id }}"{% endif %}>
             <span class="station-name">{{ station.title }}</span>
+            {% if station.ready == 0 %}
+              <span class="station-note" id="station-note-{{ station.id }}">
+                {% if station.pending > 0 %}{{ t("Downloading the first episodes…") }}{% else %}{{ t("No episodes yet.") }}{% endif %}
+              </span>
+            {% elif station.is_mix %}
+              <span class="station-note">{{ station.description }}</span>
+            {% endif %}
           </button>
         </div>
       {% endfor %}
     </div>
-    <audio id="player" preload="auto" hidden></audio>
-    <p class="sr-only" id="player-status" role="status" aria-live="polite"></p>
+    <div class="player-bar">
+      <p class="player-status" id="player-status" role="status" aria-live="polite">{{ t("Select a station to listen.") }}</p>
+      <p class="now-playing" id="now-playing" hidden></p>
+      <button type="button" class="btn-ghost" id="stop-button" hidden>{{ mdi("pause") }} {{ t("Stop") }}</button>
+    </div>
+    <audio id="player" preload="none" hidden></audio>
   {% else %}
     <div class="card empty-state">
-      <p>{{ t("No stations configured yet.") }}</p>
-      {% if user %}
-        <a class="btn" href="{{ root }}/admin/stations/new">{{ mdi("plus") }} {{ t("Add station") }}</a>
+      {% if switched_off %}
+        <p>{{ t("{n} station(s) are ready but off.", n=switched_off) }}</p>
+        {% if user %}
+          <a class="btn" href="{{ root }}/admin">{{ mdi("radio") }} {{ t("Switch on stations") }}</a>
+        {% else %}
+          <a class="btn" href="{{ root }}/login">{{ mdi("login") }} {{ t("Sign in to manage stations") }}</a>
+        {% endif %}
       {% else %}
-        <a class="btn" href="{{ root }}/login">{{ mdi("login") }} {{ t("Sign in to manage stations") }}</a>
+        <p>{{ t("No stations yet.") }}</p>
+        {% if user %}
+          <a class="btn" href="{{ root }}/admin/stations/new">{{ mdi("plus") }} {{ t("Add station") }}</a>
+        {% else %}
+          <a class="btn" href="{{ root }}/login">{{ mdi("login") }} {{ t("Sign in to manage stations") }}</a>
+        {% endif %}
       {% endif %}
     </div>
   {% endif %}

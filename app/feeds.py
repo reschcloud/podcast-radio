@@ -10,14 +10,17 @@ stream can concatenate them without re-encoding and byte offsets map linearly to
 from __future__ import annotations
 
 import calendar
+import ipaddress
 import logging
 import os
 import shutil
+import socket
 import subprocess
+import tempfile
 import time
 import uuid
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
@@ -36,10 +39,42 @@ log = logging.getLogger(__name__)
 USER_AGENT = f"podcast-radio/{__version__}"
 MAX_PAGES = 100
 MAX_ENTRIES = 5000
+MAX_REDIRECTS = 5
+# Limits for data from feed and audio hosts (ADR 0017).
+MAX_FEED_BYTES = 20 * 1024 * 1024
+FEED_PAGE_DEADLINE_SECONDS = 120.0
+MAX_DOWNLOAD_BYTES = 2 * 1024 * 1024 * 1024
+DOWNLOAD_DEADLINE_SECONDS = 2 * 3600.0
+TRANSCODE_TIMEOUT_SECONDS = 1800.0
+# ffmpeg reads only local files in these container formats (podcast audio).
+FFMPEG_FORMAT_WHITELIST = "mp3,mov,aac,ogg,matroska,wav,flac,asf"
+# Automatic retries for temporary download errors (ADR 0018), in minutes.
+RETRY_DELAYS_MINUTES = (5, 15, 60, 180, 360, 720)
 
 
 class FeedError(Exception):
     pass
+
+
+class BlockedAddressError(FeedError):
+    """Raised when a URL points to a loopback, private or other non-public address."""
+
+
+class TransientDownloadError(RuntimeError):
+    """A download error that can go away by itself (network, timeout, HTTP 5xx/429)."""
+
+
+_activity = time.monotonic()
+
+
+def touch() -> None:
+    """Record that the worker made progress (used by the health check)."""
+    global _activity
+    _activity = time.monotonic()
+
+
+def seconds_since_activity() -> float:
+    return time.monotonic() - _activity
 
 
 MIN_FREE_PERCENT = 20.0
@@ -86,6 +121,26 @@ def storage_info(settings: Settings | None = None) -> StorageInfo:
 
 def storage_low(settings: Settings | None = None) -> bool:
     return storage_info(settings).low
+
+
+_storage_low_logged = False
+
+
+def log_storage_state(info: StorageInfo, settings: Settings) -> None:
+    """Log low storage once when it starts and once when it ends, not on every tick."""
+    global _storage_low_logged
+    if info.low and not _storage_low_logged:
+        log.warning(
+            "storage low in %s (%d MB and %.1f%% free; reserve %d MB and %g%%); downloads paused",
+            settings.data_dir,
+            info.free_mb,
+            info.free_percent,
+            info.min_free_mb,
+            MIN_FREE_PERCENT,
+        )
+    elif not info.low and _storage_low_logged:
+        log.info("storage OK again (%d MB free); downloads continue", info.free_mb)
+    _storage_low_logged = info.low
 
 
 def storage_error_message(settings: Settings) -> str:
@@ -174,6 +229,80 @@ def _headers() -> dict[str, str]:
     }
 
 
+def private_networks_allowed() -> bool:
+    with SessionLocal() as db:
+        return appsettings.get_bool(db, "allow_private_networks", False)
+
+
+def _is_public_address(address: str) -> bool:
+    ip = ipaddress.ip_address(address.split("%", 1)[0])
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    return ip.is_global and not ip.is_multicast
+
+
+def check_public_host(host: str, port: int | None = None) -> None:
+    """Raise BlockedAddressError unless every address of ``host`` is public.
+
+    Feeds come from third parties; without this check a feed could make the server send
+    requests to the router, other devices in the home network or the host itself.
+    """
+    host = host.strip("[]")
+    try:
+        addresses = [str(ipaddress.ip_address(host))]
+    except ValueError:
+        try:
+            infos = socket.getaddrinfo(host, port or 443, type=socket.SOCK_STREAM)
+        except OSError as exc:
+            raise FeedError(f"cannot resolve host {host}: {exc}") from exc
+        addresses = [str(info[4][0]) for info in infos]
+    if not addresses or not all(_is_public_address(address) for address in addresses):
+        raise BlockedAddressError(
+            f"{host} is a local or private network address; "
+            "allow private networks in Settings to use it"
+        )
+
+
+def _guard_request(request: httpx.Request) -> None:
+    if private_networks_allowed():
+        return
+    check_public_host(request.url.host, request.url.port)
+
+
+def http_client() -> httpx.Client:
+    """HTTP client for feed and audio hosts: limited redirects, every hop checked."""
+    return httpx.Client(
+        follow_redirects=True,
+        max_redirects=MAX_REDIRECTS,
+        headers=_headers(),
+        event_hooks={"request": [_guard_request]},
+    )
+
+
+def read_limited(
+    client: httpx.Client, url: str, *, timeout: float, max_bytes: int, deadline_seconds: float
+) -> tuple[int, bytes]:
+    """GET ``url`` and return status and body, with a size cap and an overall deadline.
+
+    The httpx timeout applies to each read only; a host that sends one byte at a time
+    could otherwise block the single worker thread forever.
+    """
+    deadline = time.monotonic() + deadline_seconds
+    with client.stream("GET", url, timeout=timeout) as response:
+        length = response.headers.get("content-length", "")
+        if length.isdigit() and int(length) > max_bytes:
+            raise FeedError(f"response from {url} is larger than {max_bytes // 1048576} MB")
+        body = bytearray()
+        for chunk in response.iter_bytes(chunk_size=65536):
+            body.extend(chunk)
+            if len(body) > max_bytes:
+                raise FeedError(f"response from {url} is larger than {max_bytes // 1048576} MB")
+            if time.monotonic() > deadline:
+                raise FeedError(f"{url} took longer than {deadline_seconds:.0f} s")
+            touch()
+        return response.status_code, bytes(body)
+
+
 def _with_page(feed_url: str, page: int) -> str:
     parts = urlsplit(feed_url)
     query = [(k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True) if k != "paged"]
@@ -216,13 +345,21 @@ def _parse_page(content: bytes, url: str) -> feedparser.FeedParserDict:
 
 def _fetch_page(
     client: httpx.Client, url: str, timeout: float, retry_delay: float
-) -> tuple[httpx.Response, feedparser.FeedParserDict]:
+) -> tuple[int, feedparser.FeedParserDict]:
     last: Exception | None = None
     for attempt in range(1, 4):
         try:
-            response = client.get(url, timeout=timeout)
-            parsed = _parse_page(response.content, url)
-            return response, parsed
+            status, content = read_limited(
+                client,
+                url,
+                timeout=timeout,
+                max_bytes=MAX_FEED_BYTES,
+                deadline_seconds=FEED_PAGE_DEADLINE_SECONDS,
+            )
+            parsed = _parse_page(content, url)
+            return status, parsed
+        except BlockedAddressError:
+            raise
         except (httpx.HTTPError, FeedError) as exc:
             last = exc
             if attempt < 3 and retry_delay > 0:
@@ -258,7 +395,7 @@ def fetch_feed(
     retry_delay = 2.0 if retry_delay is None else retry_delay
     owns_client = client is None
     if client is None:
-        client = httpx.Client(follow_redirects=True, headers=_headers())
+        client = http_client()
     try:
         first_url = _with_page(feed_url, 1)
         _, first = _fetch_page(client, first_url, timeout, retry_delay)
@@ -318,6 +455,8 @@ def fetch_feed(
             next_url = _with_page(feed_url, page)
             try:
                 _, parsed = _fetch_page(client, next_url, timeout, retry_delay)
+            except BlockedAddressError:
+                raise
             except FeedError:
                 break
         return FeedData(
@@ -336,7 +475,7 @@ def preview_feed(feed_url: str, *, client: httpx.Client | None = None) -> FeedPr
     settings = get_settings()
     owns_client = client is None
     if client is None:
-        client = httpx.Client(follow_redirects=True, headers=_headers())
+        client = http_client()
     try:
         _, parsed = _fetch_page(client, _with_page(feed_url, 1), settings.feed_timeout_seconds, 0.5)
         title = str(parsed.feed.get("title") or "").strip()
@@ -403,6 +542,8 @@ def refresh_station(station_id: int, *, client: httpx.Client | None = None) -> i
                 if episode.source_url != entry.source_url and episode.status == "failed":
                     episode.status = "pending"
                     episode.error = ""
+                    episode.attempts = 0
+                    episode.next_attempt_at = None
                 episode.source_url = entry.source_url
         if feed.description:
             station.description = feed.description[:2000]
@@ -450,6 +591,12 @@ def _transcode(
         "-y",
         "-loglevel",
         "error",
+        # The source file comes from a third-party host: read only this local file and
+        # only podcast audio containers (no playlists, concat lists or network URLs).
+        "-protocol_whitelist",
+        "file",
+        "-format_whitelist",
+        FFMPEG_FORMAT_WHITELIST,
         "-i",
         str(source),
         "-vn",
@@ -471,28 +618,27 @@ def _transcode(
         if cleaned:
             cmd.extend(["-metadata", f"{tag}={cleaned}"])
     cmd.extend(["-f", "mp3", str(destination)])
-    process = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
-    deadline = time.monotonic() + 1800
-    try:
-        while process.poll() is None:
-            if time.monotonic() > deadline:
+    # stderr goes to a file: a full pipe would block ffmpeg until the timeout.
+    with tempfile.TemporaryFile(dir=settings.tmp_dir) as errors:
+        process = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=errors)
+        deadline = time.monotonic() + TRANSCODE_TIMEOUT_SECONDS
+        try:
+            while process.poll() is None:
+                if time.monotonic() > deadline:
+                    raise RuntimeError("ffmpeg timed out")
+                if storage_low(settings):
+                    raise StorageLowError(f"{storage_error_message(settings)} during transcoding")
+                touch()
+                time.sleep(0.5)
+        finally:
+            if process.poll() is None:
                 process.kill()
                 process.wait()
-                raise RuntimeError("ffmpeg timed out")
-            if storage_low(settings):
-                process.kill()
-                process.wait()
-                raise StorageLowError(f"{storage_error_message(settings)} during transcoding")
-            time.sleep(0.5)
-        stderr = process.stderr.read() if process.stderr else ""
-    finally:
-        if process.poll() is None:
-            process.kill()
-            process.wait()
-        if process.stderr:
-            process.stderr.close()
-    if process.returncode != 0:
-        raise RuntimeError(f"ffmpeg failed: {stderr.strip()[:500]}")
+        if process.returncode != 0:
+            errors.seek(0, os.SEEK_END)
+            errors.seek(max(0, errors.tell() - 2000))
+            tail = errors.read().decode("utf-8", "replace").strip()
+            raise RuntimeError(f"ffmpeg failed: {tail[-500:]}")
 
 
 def _probe_duration(path: Path, settings: Settings) -> float:
@@ -504,6 +650,10 @@ def _probe_duration(path: Path, settings: Settings) -> float:
                     ffprobe,
                     "-v",
                     "error",
+                    "-protocol_whitelist",
+                    "file",
+                    "-format_whitelist",
+                    "mp3",
                     "-show_entries",
                     "format=duration",
                     "-of",
@@ -524,7 +674,9 @@ def _probe_duration(path: Path, settings: Settings) -> float:
 def throttled_chunks(response: httpx.Response, max_kbps: int):
     """Yield response chunks, optionally capped to max_kbps (0 = unlimited)."""
     if max_kbps <= 0:
-        yield from response.iter_bytes(chunk_size=65536)
+        for chunk in response.iter_bytes(chunk_size=65536):
+            touch()
+            yield chunk
         return
     bytes_per_second = max_kbps * 1000 / 8
     chunk_size = max(1024, min(65536, int(bytes_per_second)))
@@ -535,7 +687,26 @@ def throttled_chunks(response: httpx.Response, max_kbps: int):
         delay = started + downloaded / bytes_per_second - time.monotonic()
         if delay > 0:
             time.sleep(delay)
+        touch()
         yield chunk
+
+
+def _retry_delay(attempts: int) -> timedelta | None:
+    """Wait time before the next automatic try, or None when no try is left."""
+    if attempts > len(RETRY_DELAYS_MINUTES):
+        return None
+    return timedelta(minutes=RETRY_DELAYS_MINUTES[attempts - 1])
+
+
+def _is_transient(exc: Exception) -> bool:
+    if isinstance(exc, TransientDownloadError):
+        return True
+    if isinstance(exc, httpx.HTTPStatusError):
+        code = exc.response.status_code
+        return code >= 500 or code in (408, 425, 429)
+    if isinstance(exc, BlockedAddressError):
+        return False
+    return isinstance(exc, httpx.TransportError)
 
 
 def download_episode(episode_id: int, *, client: httpx.Client | None = None) -> bool:
@@ -570,15 +741,29 @@ def download_episode(episode_id: int, *, client: httpx.Client | None = None) -> 
     try:
         owns_client = client is None
         if client is None:
-            client = httpx.Client(follow_redirects=True, headers=_headers())
+            client = http_client()
         try:
             with client.stream("GET", url, timeout=settings.download_timeout_seconds) as response:
                 response.raise_for_status()
+                length = response.headers.get("content-length", "")
+                if length.isdigit() and int(length) > MAX_DOWNLOAD_BYTES:
+                    raise RuntimeError("audio file is larger than 2 GB")
+                deadline = time.monotonic() + DOWNLOAD_DEADLINE_SECONDS
+                if download_limit_kbps > 0 and length.isdigit():
+                    # A throttled large file needs longer: twice the planned time.
+                    planned = int(length) / (download_limit_kbps * 1000 / 8)
+                    deadline = max(deadline, time.monotonic() + 2 * planned + 600)
                 since_check = 0
+                received = 0
                 with src.open("wb") as handle:
                     for chunk in throttled_chunks(response, download_limit_kbps):
                         handle.write(chunk)
+                        received += len(chunk)
                         since_check += len(chunk)
+                        if received > MAX_DOWNLOAD_BYTES:
+                            raise RuntimeError("audio file is larger than 2 GB")
+                        if time.monotonic() > deadline:
+                            raise TransientDownloadError("download took too long")
                         if since_check >= 1024 * 1024:
                             since_check = 0
                             if storage_low(settings):
@@ -600,34 +785,52 @@ def download_episode(episode_id: int, *, client: httpx.Client | None = None) -> 
             date=episode_date,
         )
         duration = _probe_duration(dst_tmp, settings)
-        final_dir.mkdir(parents=True, exist_ok=True)
         filename = f"{episode_id:06d}.mp3"
         final_path = final_dir / filename
-        os.replace(dst_tmp, final_path)
-        size = final_path.stat().st_size
         with SessionLocal() as db:
             episode = db.get(Episode, episode_id)
-            if episode is None:
-                final_path.unlink(missing_ok=True)
+            if episode is None or db.get(Station, station_id) is None:
+                # Deleted while downloading: do not create media files for it.
                 return False
+            final_dir.mkdir(parents=True, exist_ok=True)
+            os.replace(dst_tmp, final_path)
+            size = final_path.stat().st_size
             episode.filename = filename
             episode.status = "ready"
             episode.duration_seconds = duration
             episode.size_bytes = size
             episode.downloaded_at = utcnow()
             episode.error = ""
+            episode.attempts = 0
+            episode.next_attempt_at = None
             db.commit()
         log.info("episode %s ready (%.1f s, %d bytes)", episode_id, duration, size)
         return True
     except Exception as exc:
         log.warning("episode %s failed: %s", episode_id, exc)
         low_space = isinstance(exc, StorageLowError)
+        retry_at = None
         with SessionLocal() as db:
             episode = db.get(Episode, episode_id)
             if episode is not None:
-                episode.status = "pending" if low_space else "failed"
                 episode.error = str(exc)[:1000]
+                if low_space:
+                    episode.status = "pending"
+                elif _is_transient(exc):
+                    episode.attempts = (episode.attempts or 0) + 1
+                    wait = _retry_delay(episode.attempts)
+                    if wait is None:
+                        episode.status = "failed"
+                    else:
+                        retry_at = utcnow() + wait
+                        episode.status = "pending"
+                        episode.next_attempt_at = retry_at
+                else:
+                    episode.status = "failed"
                 db.commit()
+        if retry_at is not None:
+            log.info("episode %s: next try at %s", episode_id, retry_at.isoformat())
+            return False
         if low_space:
             info = storage_info(settings)
             notify.notify_disruption(
@@ -659,6 +862,30 @@ def prune_on_low_storage_enabled(db: Session | None = None) -> bool:
         return appsettings.get_bool(own, "prune_on_low_storage", True)
 
 
+def prune_shortfall(settings: Settings | None = None) -> tuple[int, int]:
+    """Return (bytes missing until storage is OK, bytes that pruning can free)."""
+    from sqlalchemy import func
+
+    settings = settings or get_settings()
+    info = storage_info(settings)
+    if not info.low:
+        return 0, 0
+    needed = max(info.min_free_mb * 1048576, int(info.total_bytes * MIN_FREE_PERCENT / 100))
+    shortfall = max(0, needed - info.free_bytes)
+    with SessionLocal() as db:
+        eligible = db.scalar(
+            select(func.coalesce(func.sum(Episode.size_bytes), 0))
+            .join(Station, Station.id == Episode.station_id)
+            .where(
+                Episode.status == "ready",
+                Episode.filename.is_not(None),
+                Station.is_mix.is_(False),
+                Station.prune_on_low_storage.is_(True),
+            )
+        )
+    return shortfall, int(eligible or 0)
+
+
 def prune_oldest_for_space(settings: Settings | None = None) -> int:
     """Delete the oldest ready episodes of eligible stations until storage is OK again.
 
@@ -667,6 +894,22 @@ def prune_oldest_for_space(settings: Settings | None = None) -> int:
     """
     settings = settings or get_settings()
     removed = 0
+    shortfall, eligible = prune_shortfall(settings)
+    if shortfall > 0 and eligible < shortfall:
+        # Something else uses the space (backups, other files): deleting episodes would
+        # empty the library without making storage OK again (ADR 0016).
+        log.warning(
+            "storage low: deleting all eligible episodes would free %d MB of %d MB needed; "
+            "no episodes deleted",
+            eligible // 1048576,
+            shortfall // 1048576,
+        )
+        notify.notify_disruption(
+            "storage_prune_insufficient",
+            "Podcast Radio: storage low, and deleting old episodes cannot free enough space. "
+            "Downloads are paused. Free space on the disk (for example old backups).",
+        )
+        return 0
     while removed < 1000 and storage_low(settings):
         with SessionLocal() as db:
             if not prune_on_low_storage_enabled(db):
@@ -725,6 +968,7 @@ def process_pending(settings: Settings | None = None, limit: int = 3) -> int:
                     Episode.status == "pending",
                     Station.enabled.is_(True),
                     Station.is_mix.is_(False),
+                    (Episode.next_attempt_at.is_(None)) | (Episode.next_attempt_at <= utcnow()),
                 )
                 .order_by(Episode.published_at.asc().nulls_last(), Episode.id)
                 .limit(1)
@@ -741,16 +985,8 @@ def process_pending(settings: Settings | None = None, limit: int = 3) -> int:
                         removed,
                     )
                 info = storage_info(settings)
+            log_storage_state(info, settings)
             if info.low:
-                log.warning(
-                    "storage low in %s (%d MB and %.1f%% free; reserve %d MB and %g%%); "
-                    "skipping downloads",
-                    settings.data_dir,
-                    info.free_mb,
-                    info.free_percent,
-                    info.min_free_mb,
-                    MIN_FREE_PERCENT,
-                )
                 notify.notify_disruption(
                     "storage_low",
                     f"Podcast Radio: storage low ({info.free_mb} MB / "
@@ -771,6 +1007,7 @@ def episode_path(episode: Episode, settings: Settings | None = None) -> Path | N
 
 
 def remove_station_media(station_id: int, settings: Settings | None = None) -> None:
+    """Delete the media folder of a station. Call only after the database commit."""
     settings = settings or get_settings()
     folder = settings.media_dir / str(station_id)
     if folder.exists():

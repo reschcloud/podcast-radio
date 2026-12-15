@@ -1,6 +1,13 @@
 {% extends "base.html" %}
 {% block content %}
-  <section class="card settings-section">
+  <div class="page-head">
+    <div>
+      <h1 class="page-title">{{ t("Settings") }}</h1>
+    </div>
+  </div>
+
+  <section class="card settings-section" aria-labelledby="h-appearance">
+    <h2 class="card-title" id="h-appearance">{{ t("Appearance") }}</h2>
     <div class="appearance-grid">
       <fieldset class="segmented">
         <legend>{{ t("Theme") }}</legend>
@@ -21,47 +28,59 @@
     </div>
   </section>
 
-  <section class="card settings-section">
+  <section class="card settings-section" aria-labelledby="h-episodes">
+    <h2 class="card-title" id="h-episodes">{{ t("Episodes") }}</h2>
     <form method="post" action="{{ root }}/admin/settings/episode-limit" class="form">
       <input type="hidden" name="_csrf" value="{{ csrf }}">
       <div class="field limit-field">
         <label for="episode_limit">{{ t("Episodes per station") }}</label>
-        <input id="episode_limit" name="episode_limit" type="number" min="0" max="1000" step="1" value="{{ episode_limit }}" required>
-        <p class="hint">{{ t("Only the newest X episodes are kept per station (0 = unlimited); older ones are removed immediately.") }}</p>
+        <input id="episode_limit" name="episode_limit" type="number" min="0" max="1000" step="1" value="{{ episode_limit }}" required aria-describedby="hint-limit">
+        <p class="hint" id="hint-limit">{{ t("The app keeps only the newest episodes of each station (0 = no limit). When you save, it deletes older episodes immediately.") }}</p>
       </div>
       <label class="switch">
         <input type="checkbox" name="prune_on_low_storage" value="1" {% if prune_on_low_storage %}checked{% endif %}>
         <span class="switch-track" aria-hidden="true"></span>
-        <span>{{ t("When storage is low, discard oldest episodes instead of pausing downloads") }}</span>
+        <span>{{ t("When storage is low, delete the oldest episodes instead of pausing downloads") }}</span>
       </label>
-      <p class="hint">{{ t("When enabled, each station can opt in or out of this behavior.") }}</p>
+      <p class="hint">{{ t("Each station has its own switch for this on its page. The app deletes nothing when this cannot free enough storage, for example when backups fill the disk.") }}</p>
       <div class="form-actions">
         <button type="submit" class="btn">{{ t("Save") }}</button>
       </div>
     </form>
   </section>
 
-  <section class="card settings-section">
+  <section class="card settings-section" aria-labelledby="h-stream">
+    <h2 class="card-title" id="h-stream">{{ t("Stream and storage") }}</h2>
     <form method="post" action="{{ root }}/admin/settings/stream" class="form">
       <input type="hidden" name="_csrf" value="{{ csrf }}">
       <div class="runtime-grid">
         <div class="field number-field">
           <label for="prebuffer_seconds">{{ t("Prebuffer (seconds)") }}</label>
-          <input id="prebuffer_seconds" name="prebuffer_seconds" type="number" min="5" max="300" step="1" value="{{ prebuffer_seconds }}" required>
+          <input id="prebuffer_seconds" name="prebuffer_seconds" type="number" min="5" max="300" step="1" value="{{ prebuffer_seconds }}" required aria-describedby="hint-prebuffer">
+          <p class="hint" id="hint-prebuffer">{{ t("Audio that the player gets at the start. More seconds: fewer dropouts on a bad connection.") }}</p>
         </div>
         <div class="field number-field">
           <label for="refresh_minutes">{{ t("Feed refresh (minutes)") }}</label>
-          <input id="refresh_minutes" name="refresh_minutes" type="number" min="5" max="10080" step="1" value="{{ refresh_minutes }}" required>
+          <input id="refresh_minutes" name="refresh_minutes" type="number" min="5" max="10080" step="1" value="{{ refresh_minutes }}" required aria-describedby="hint-refresh">
+          <p class="hint" id="hint-refresh">{{ t("Time between two checks for new episodes.") }}</p>
         </div>
         <div class="field number-field">
-          <label for="download_limit_kbps">{{ t("Download limit (kBit/s, 0 = unlimited)") }}</label>
-          <input id="download_limit_kbps" name="download_limit_kbps" type="number" min="0" max="100000" step="1" value="{{ download_limit_kbps }}" required>
+          <label for="download_limit_kbps">{{ t("Download limit (kBit/s, 0 = no limit)") }}</label>
+          <input id="download_limit_kbps" name="download_limit_kbps" type="number" min="0" max="100000" step="1" value="{{ download_limit_kbps }}" required aria-describedby="hint-download">
+          <p class="hint" id="hint-download">{{ t("Keeps bandwidth free for other devices in the home network.") }}</p>
         </div>
         <div class="field number-field">
           <label for="min_free_mb">{{ t("Storage reserve (MB)") }}</label>
-          <input id="min_free_mb" name="min_free_mb" type="number" min="0" max="1000000" step="1" value="{{ min_free_mb }}" required>
+          <input id="min_free_mb" name="min_free_mb" type="number" min="0" max="1000000" step="1" value="{{ min_free_mb }}" required aria-describedby="hint-reserve">
+          <p class="hint" id="hint-reserve">{{ t("Downloads pause when less than this value or less than 20 % of the disk is free.") }}</p>
         </div>
       </div>
+      <label class="switch">
+        <input type="checkbox" name="allow_private_networks" value="1" {% if allow_private_networks %}checked{% endif %}>
+        <span class="switch-track" aria-hidden="true"></span>
+        <span>{{ t("Allow feeds and audio from the local network") }}</span>
+      </label>
+      <p class="hint">{{ t("Off: the app does not connect to addresses in the home network or on this server, also when a feed links to them. Switch on only for your own feed server in the home network.") }}</p>
       <div class="form-actions">
         <button type="submit" class="btn">{{ t("Save") }}</button>
       </div>
@@ -69,38 +88,60 @@
     <dl class="info-grid settings-info">
       <dt>{{ t("Bitrate") }}</dt>
       <dd>{{ bitrate[:-1] }} kBit/s · {% if channels == 1 %}{{ t("Mono") }}{% else %}{{ t("Stereo") }}{% endif %}</dd>
-      <dt>{{ t("Disk space") }}</dt>
+      <dt>{{ t("Storage") }}</dt>
       <dd>{{ t("{free} free of {total}", free=human_bytes(disk_free), total=human_bytes(disk_total)) }}
-        <progress max="{{ disk_total }}" value="{{ disk_used }}" aria-label="{{ t('Disk space') }}"></progress>
+        <progress max="{{ disk_total }}" value="{{ disk_used }}" aria-label="{{ t('Storage') }}"></progress>
         {% if disk_low %}
-          <div class="error-text">{{ t("Low disk space – new downloads are paused.") }}</div>
+          <div class="error-text">{{ t("Low storage. New downloads are paused.") }}</div>
         {% endif %}
       </dd>
     </dl>
-    <p class="hint settings-hint">{{ t("Bitrate and channels are configured in .env.") }}</p>
+    <p class="hint settings-hint">{{ t("Set the bitrate and channels in .env. A change applies only to new downloads.") }}</p>
   </section>
 
-  <section class="card settings-section">
+  <section class="card settings-section" aria-labelledby="h-telegram">
+    <h2 class="card-title" id="h-telegram">{{ t("Telegram notifications") }}</h2>
+    <p class="hint">{{ t("The app sends a message when a feed or a download fails, when storage is low and when it deletes episodes.") }}</p>
     <form method="post" action="{{ root }}/admin/settings/telegram" class="form">
       <input type="hidden" name="_csrf" value="{{ csrf }}">
       <div class="runtime-grid">
         <div class="field">
           <label for="telegram_bot_token">{{ t("Telegram bot token") }}</label>
-          <input id="telegram_bot_token" name="telegram_bot_token" type="password" value="{{ telegram_bot_token }}" autocomplete="new-password" placeholder="{{ t('Empty = disabled') }}">
+          <input id="telegram_bot_token" name="telegram_bot_token" type="password" value="" autocomplete="off" maxlength="256"
+                 placeholder="{% if telegram_token_set %}{{ t('Saved. Leave empty to keep it.') }}{% else %}{{ t('Empty = off') }}{% endif %}">
         </div>
         <div class="field">
           <label for="telegram_chat_id">{{ t("Telegram chat ID") }}</label>
-          <input id="telegram_chat_id" name="telegram_chat_id" type="text" value="{{ telegram_chat_id }}" maxlength="128" placeholder="{{ t('Empty = disabled') }}">
+          <input id="telegram_chat_id" name="telegram_chat_id" type="text" value="{{ telegram_chat_id }}" maxlength="128" placeholder="{{ t('Empty = off') }}">
         </div>
       </div>
-      <p class="hint">{{ t("Sends notifications on feed/download errors, storage problems and discarded episodes.") }}</p>
+      <details class="howto">
+        <summary>{{ t("How do I get a bot token and a chat ID?") }}</summary>
+        <ol>
+          <li>{{ t("In Telegram, open a chat with @BotFather and send /newbot. Copy the token that BotFather sends.") }}</li>
+          <li>{{ t("Open a chat with your new bot and send any message to it.") }}</li>
+          <li>{{ t('Open https://api.telegram.org/bot<token>/getUpdates in a browser. Replace <token> with your token. The number after "chat":{"id": is the chat ID.') }}</li>
+          <li>{{ t("Enter the token and the chat ID here, save, and send a test message.") }}</li>
+        </ol>
+      </details>
+      {% if telegram_token_set %}
+        <label class="switch">
+          <input type="checkbox" name="telegram_off" value="1">
+          <span class="switch-track" aria-hidden="true"></span>
+          <span>{{ t("Switch off notifications and delete the token") }}</span>
+        </label>
+      {% endif %}
       <div class="form-actions">
         <button type="submit" class="btn">{{ t("Save") }}</button>
+        {% if telegram_token_set %}
+          <button type="submit" class="btn-ghost" formaction="{{ root }}/admin/settings/telegram/test" data-busy-text="{{ t('Sending…') }}">{{ t("Send test message") }}</button>
+        {% endif %}
       </div>
     </form>
   </section>
 
-  <section class="card settings-section">
+  <section class="card settings-section" aria-labelledby="h-updates">
+    <h2 class="card-title" id="h-updates">{{ t("Updates") }}</h2>
     <p>{{ t("Installed version: {version}", version=app_version) }}</p>
     {% if latest_version %}
       <p>{{ t("Version {version} is available.", version=latest_version.version) }}
@@ -113,7 +154,7 @@
       <p class="muted">{{ t("Last checked: {when}", when=update_checked_at|dt) }}</p>
     {% endif %}
     {% if not update_check_env %}
-      <div class="flash flash-warn">{{ t("The update check is switched off in .env (PODCAST_RADIO_UPDATE_CHECK=false).") }}</div>
+      <div class="flash flash-warn">{{ t("The update check is off in .env (PODCAST_RADIO_UPDATE_CHECK=false).") }}</div>
     {% else %}
       <form method="post" action="{{ root }}/admin/settings/update-check" class="form">
         <input type="hidden" name="_csrf" value="{{ csrf }}">
@@ -124,7 +165,7 @@
         </label>
         <div class="form-actions">
           <button type="submit" class="btn">{{ t("Save") }}</button>
-          <button type="submit" class="btn-ghost" formaction="{{ root }}/admin/settings/check-update">{{ mdi("refresh") }} {{ t("Check now") }}</button>
+          <button type="submit" class="btn-ghost" formaction="{{ root }}/admin/settings/check-update" data-busy-text="{{ t('Checking…') }}">{{ mdi("refresh") }} {{ t("Check now") }}</button>
         </div>
       </form>
     {% endif %}

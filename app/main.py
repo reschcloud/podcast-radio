@@ -89,6 +89,41 @@ def _set_security_headers(response, request: Request, path: str) -> None:
         response.headers.setdefault("Cache-Control", "no-store")
 
 
+SESSION_COOKIE = "podcast_radio_session"
+
+
+class SecureCookieOnHttps:
+    """Mark the session cookie Secure on HTTPS requests.
+
+    With trusted proxies Uvicorn sets the scheme from X-Forwarded-Proto, so this works
+    behind a reverse proxy without PODCAST_RADIO_COOKIE_SECURE=true.
+    """
+
+    def __init__(self, app) -> None:
+        self.app = app
+
+    async def __call__(self, scope, receive, send) -> None:
+        if scope["type"] != "http" or scope.get("scheme") != "https":
+            await self.app(scope, receive, send)
+            return
+
+        async def send_secure(message) -> None:
+            if message["type"] == "http.response.start":
+                headers = []
+                for name, value in message.get("headers", []):
+                    if (
+                        name.lower() == b"set-cookie"
+                        and value.startswith(SESSION_COOKIE.encode() + b"=")
+                        and b"; secure" not in value.lower()
+                    ):
+                        value += b"; secure"
+                    headers.append((name, value))
+                message = {**message, "headers": headers}
+            await send(message)
+
+        await self.app(scope, receive, send_secure)
+
+
 def create_app() -> FastAPI:
     settings = get_settings()
     app = FastAPI(
@@ -136,11 +171,12 @@ def create_app() -> FastAPI:
     app.add_middleware(
         SessionMiddleware,
         secret_key=session_secret(settings.secret_key),
-        session_cookie="podcast_radio_session",
+        session_cookie=SESSION_COOKIE,
         max_age=settings.session_max_age,
         https_only=settings.cookie_secure,
         same_site="lax",
     )
+    app.add_middleware(SecureCookieOnHttps)
 
     @app.exception_handler(StarletteHTTPException)
     async def http_error(request: Request, exc: StarletteHTTPException):
@@ -148,7 +184,7 @@ def create_app() -> FastAPI:
         if not _is_public(request_path(request)) and getattr(request.state, "user", None) is None:
             return JSONResponse({"error": detail or "HTTP error"}, status_code=exc.status_code)
         if exc.status_code == 403 and detail == "CSRF validation failed":
-            detail = t("The form was not current. Reload the page and try again.")
+            detail = t("The form is out of date. Reload the page and try again.")
         return render(
             request,
             "error.html",
@@ -181,11 +217,16 @@ def _healthz():
     except Exception:
         log.exception("health check: database unavailable")
         return JSONResponse({"status": "error", "detail": "database unavailable"}, status_code=503)
-    return {
-        "status": "ok",
+    worker_ok = worker.healthy or not get_settings().worker_enabled
+    body = {
+        "status": "ok" if worker_ok else "error",
         "version": __version__,
         "worker": worker.running,
     }
+    if not worker_ok:
+        body["detail"] = "background worker stopped or made no progress"
+        return JSONResponse(body, status_code=503)
+    return body
 
 
 app = create_app()

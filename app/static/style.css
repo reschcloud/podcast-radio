@@ -177,7 +177,7 @@ main:focus { outline: none; }
   gap: 4px;
   padding: 6px;
   border-radius: 999px;
-  cursor: help;
+  cursor: pointer;
 }
 .status-dots:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .status-dot { display: block; width: 9px; height: 9px; border-radius: 50%; }
@@ -265,6 +265,10 @@ button:disabled, .btn:disabled {
 .page-title { margin-bottom: 4px; }
 .lead { color: var(--muted); margin-bottom: 18px; }
 .section-title { margin: 24px 0 10px; }
+.card-title { margin-bottom: 12px; }
+.howto summary { cursor: pointer; color: var(--accent); width: fit-content; }
+.howto ol { margin: 8px 0 0; padding-left: 1.4em; display: grid; gap: 4px; color: var(--muted); }
+.howto summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
 .page-head {
   display: flex;
   align-items: flex-start;
@@ -446,8 +450,21 @@ button:disabled, .btn:disabled {
   background: color-mix(in srgb, var(--accent) 18%, var(--surface));
 }
 .station-btn:disabled { opacity: .5; cursor: not-allowed; }
+.station-btn { flex-direction: column; gap: 2px; }
 .station-name { font-weight: var(--fw); }
+.station-note { color: var(--muted); }
 .station-meta { color: var(--muted); }
+.player-bar {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  width: 100%;
+  max-width: 480px;
+  margin: 4px auto 0;
+  text-align: center;
+}
+.player-status { color: var(--muted); }
+.now-playing { overflow-wrap: anywhere; }
 
 /* ---------------------------------------------------------------- Lists & tables */
 

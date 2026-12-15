@@ -11,12 +11,18 @@ rewritten; a changed decision gets a new ADR that supersedes the old one.
 | [0003](0003-install-and-update.md) | Install and update with the shared setup.sh contract | accepted |
 | [0004](0004-update-check.md) | Detect new releases and inform the user | accepted |
 | [0005](0005-design-principles.md) | Follow the shared design principles | accepted |
-| [0006](0006-playback-resilience.md) | Live streaming resilience and station playback | accepted |
+| [0006](0006-playback-resilience.md) | Live streaming resilience and station playback (playlist growth: see 0019) | accepted |
 | [0007](0007-warm-accent.md) | Warm orange-brown accent colour | accepted |
-| [0008](0008-episode-limit-storage-mix.md) | Episode limit, storage guard and Mix station | accepted (storage guard amended by 0009) |
+| [0008](0008-episode-limit-storage-mix.md) | Episode limit, storage guard and Mix station (storage guard: see 0009 and 0014) | accepted |
 | [0009](0009-storage-percentage-example-stations.md) | Storage percentage threshold, player warning and example stations | accepted |
 | [0010](0010-podcast-search.md) | Podcast search via Apple Podcasts | accepted |
 | [0011](0011-admin-credentials-env.md) | GUI credentials in .env, plain text | accepted |
-| [0012](0012-storage-reserve-default-500.md) | Storage reserve default back to 500 MB | accepted |
-| [0013](0013-prune-oldest-on-low-storage.md) | Prune oldest episodes on low storage (global and per station) | accepted |
+| [0012](0012-storage-reserve-default-500.md) | Storage reserve default back to 500 MB | superseded by 0014 |
+| [0013](0013-prune-oldest-on-low-storage.md) | Prune oldest episodes on low storage (global and per station; limit: see 0016) | accepted |
 | [0014](0014-runtime-settings-gui.md) | Runtime settings in the GUI (database), not .env | accepted |
+| [0015](0015-telegram-notifications-status-dots.md) | Telegram notifications and status dots | accepted |
+| [0016](0016-prune-only-when-it-helps.md) | Prune only when it can free enough storage | accepted |
+| [0017](0017-outbound-fetch-limits.md) | Limits for feeds and audio from third parties | accepted |
+| [0018](0018-download-retries.md) | Automatic retries for temporary download errors | accepted |
+| [0019](0019-async-streaming.md) | Asynchronous streaming, listener limit and bounded playlist | accepted |
+| [0020](0020-container-hardening.md) | Container hardening and trusted proxies | accepted |

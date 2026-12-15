@@ -15,13 +15,17 @@ from datetime import timedelta
 
 from sqlalchemy import select
 
-from . import appsettings, feeds, updatecheck
+from . import appsettings, feeds, notify, updatecheck
 from .config import Settings, get_settings
 from .db import SessionLocal
 from .models import Episode, Station, utcnow
 from .playback import as_utc
 
 log = logging.getLogger(__name__)
+
+# /healthz reports an error when the worker made no progress for this long. Downloads,
+# feed reads and transcoding report progress continuously (feeds.touch).
+STALE_AFTER_SECONDS = 15 * 60
 
 
 class Worker:
@@ -56,21 +60,42 @@ class Worker:
     def wake(self) -> None:
         self._wake.set()
 
+    @property
+    def healthy(self) -> bool:
+        """True when the worker thread runs and made progress recently."""
+        return self.running and feeds.seconds_since_activity() < STALE_AFTER_SECONDS
+
     def _run(self) -> None:
         settings = get_settings()
+        feeds.touch()
+        while not self._stop.is_set():
+            try:
+                self._startup(settings)
+                break
+            except Exception:
+                log.exception("background worker start failed; trying again in 60 s")
+                self._stop.wait(60)
+        while not self._stop.is_set():
+            try:
+                self._tick(settings)
+            except Exception as exc:
+                log.exception("background worker tick failed")
+                notify.notify_disruption(
+                    "worker",
+                    f"Podcast Radio: background work failed ({type(exc).__name__}). "
+                    "See the container log.",
+                )
+            feeds.touch()
+            self._wake.wait(settings.worker_interval_seconds)
+            self._wake.clear()
+
+    def _startup(self, settings: Settings) -> None:
         feeds.cleanup_temp(settings)
         self._recover_stuck_downloads()
         try:
             feeds.enforce_episode_limits()
         except Exception:
             log.exception("applying the episode limit at startup failed")
-        while not self._stop.is_set():
-            try:
-                self._tick(settings)
-            except Exception:
-                log.exception("background worker tick failed")
-            self._wake.wait(settings.worker_interval_seconds)
-            self._wake.clear()
 
     def _recover_stuck_downloads(self) -> None:
         with SessionLocal() as db:
@@ -100,14 +125,7 @@ class Worker:
                 feeds.refresh_station(station_id)
             except Exception as exc:
                 log.info("refresh of station %s failed: %s", station_id, exc)
-        info = feeds.storage_info(settings)
-        if info.low:
-            log.warning(
-                "storage monitoring: %d MB and %.1f%% free in %s; downloads paused",
-                info.free_mb,
-                info.free_percent,
-                settings.data_dir,
-            )
+        feeds.log_storage_state(feeds.storage_info(settings), settings)
         feeds.process_pending(settings, limit=3)
         updatecheck.check_for_update()
 

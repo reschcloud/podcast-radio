@@ -1,141 +1,158 @@
 # Podcast Radio
 
-Self-hosted web radio that downloads podcast episodes and streams each podcast as its own
-always-on station, with a browser player and a web GUI for managing the stations.
+Selbst gehostetes Webradio: lädt Podcast-Folgen herunter und spielt jeden Podcast als eigenen
+Sender, der ständig läuft – mit Player im Browser und einer Weboberfläche zum Verwalten.
 
-![Podcast Radio player](docs/screenshots/main.png)
+![Player von Podcast Radio](docs/screenshots/main.png)
 
-## Quickstart
+## Schnellstart
 
-You need a Linux server (amd64 or arm64) with Docker and the Compose plugin. If Docker is
-missing, the script offers to install it.
+Voraussetzung: ein Linux-Server (amd64 oder arm64) mit Docker und dem Compose-Plugin. Fehlt
+Docker, bietet das Skript die Installation an.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/reschcloud/podcast-radio/main/setup.sh | sh
 ```
 
-The script creates the folder `podcast-radio`, generates `.env` with a random secret and GUI
-password, starts the latest release and prints the GUI login. Open
-`http://127.0.0.1:8000` on the server (set `PODCAST_RADIO_BIND=0.0.0.0` in `.env` and run
-`docker compose up -d` to reach it from other devices, or use a reverse proxy), sign in with
-the printed username and password, then add your first podcast under **Stations → Add
-station**. Both are stored in plain text in `.env` (`PODCAST_RADIO_ADMIN_USER`,
-`PODCAST_RADIO_ADMIN_PASSWORD`); change them there and run `docker compose up -d` (this
-signs everyone out).
+Das Skript legt den Ordner `podcast-radio` an, erzeugt `.env` mit einem zufälligen Schlüssel
+und GUI-Passwort, startet die neueste Version und zeigt die Anmeldedaten. Dann
+`http://127.0.0.1:8000` auf dem Server öffnen, anmelden und unter **Sender → Sender
+hinzufügen** den ersten Podcast eintragen. Für Handys und andere Geräte im Heimnetz siehe
+[Zugriff aus dem Heimnetz](#zugriff-aus-dem-heimnetz).
 
-**Update** – in the installation folder: `./setup.sh update` (details: [Update](#update)).
+**Update** – im Installationsordner: `./setup.sh update` (Details: [Update](#update)).
 
-**Uninstall** – in the installation folder: `./setup.sh uninstall`. It stops and removes the
-app and asks before it deletes `data/`, `.env` and `backups/`; then delete the folder.
+**Deinstallieren** – im Installationsordner: `./setup.sh uninstall`. Das Skript stoppt und
+entfernt die App und fragt, bevor es `data/`, `.env` und `backups/` löscht. Danach den Ordner
+löschen.
 
 ## Update
 
-In the installation folder:
+Im Installationsordner:
 
 ```sh
 ./setup.sh update
 ```
 
-The app checks once a day whether a new release exists and shows it next to the version
-number. Before an update, `setup.sh` shows the upgrade notes and makes a backup; if
-something goes wrong, `./setup.sh rollback` returns to the previous version and its data.
+Die App prüft einmal täglich, ob es eine neue Version gibt, und zeigt sie neben der
+Versionsnummer an. Vor dem Update zeigt `setup.sh` die Hinweise zur neuen Version und macht
+ein Backup. Bei einem Problem führt [`./setup.sh rollback`](#rollback) zur vorherigen Version
+und ihren Daten zurück.
 
-## Features
+## Funktionen
 
-- **Stations as podcasts:** add any RSS/Atom feed with audio enclosures; feeds are refreshed
-  periodically and new episodes are downloaded automatically, including WordPress feed
-  pagination (`?paged=N`). Fresh installations start with two disabled example stations
-  (Photography Matters, Audiodump) that can be enabled or deleted.
-- **Manage in the browser:** enable/disable, edit, refresh, retry failed downloads or delete
-  stations; search Apple Podcasts by name while adding a station to pick the feed URL
-  (server-side, switchable via `PODCAST_RADIO_PODCAST_SEARCH`); test a feed URL while adding
-  or editing a station; see episode status, sizes, durations and last feed errors.
-- **Appearance in Settings:** the single settings menu (**Settings** in the top bar after
-  sign-in) contains the auto/light/dark theme choice and the language selector.
-- **Resilient live playback:** episodes are normalized to one constant-bitrate MP3 format
-  (default 96 kbps mono, configurable via `.env`), the server sends a prebuffer burst at
-  connect (default 30 s, configurable in Settings) and then stays in real time; the browser
-  keeps the buffer and automatically reconnects at the live position when the network drops.
-- **One live timeline per station:** every listener hears the same shuffled playlist and
-  position; reconnecting resumes where the station currently is.
-- **Episode limit:** in Settings you choose how many of the newest episodes are kept per
-  station (default 20, `0` = unlimited); older episodes and files are removed.
-- **Storage monitoring:** downloads and ffmpeg transcoding stop/pause before the data volume
-  falls below the configured reserve (Settings, default 500 MB) or below 20 % free; the GUI
-  shows free space and warns when downloads are paused, including a warning on the player
-  screen. By default, the oldest episodes are discarded to make room when storage is low
-  (configurable globally in Settings and per station, both default on); if disabled or no
-  eligible episodes exist, downloads wait until space is free. Download bandwidth, prebuffer
-  and feed refresh interval are configurable in Settings as well.
-- **Mix station:** as soon as more than one station is enabled, a **Mix** station appears in
-  the player and shuffles all episodes across all enabled stations.
-- **Archive-ready downloads:** normalized MP3s carry ID3 tags (episode title as title, station
-  as artist/album, publication date) so the media folder stays usable in normal audio players
-  and as an archive (see [Archive](#archive)).
-- **Telegram notifications:** disruptions such as feed refresh failures, failed downloads,
-  storage-low pauses and discarded episodes can be sent to a Telegram chat (bot token and
-  chat ID are configured in Settings; repeated events are throttled).
-- **No third-party resources in the browser**, German and English UI, dark/light/auto theme,
-  installable admin account kept in the local database.
+- **Sender aus Podcasts:** jeden RSS-/Atom-Feed mit Audio-Anhängen hinzufügen. Die App liest
+  die Feeds regelmäßig und lädt neue Folgen automatisch herunter, auch ältere Seiten von
+  WordPress-Feeds (`?paged=N`). Neue Installationen haben zwei ausgeschaltete Beispielsender
+  (Photography Matters, Audiodump); sie lassen sich in der Senderliste einschalten oder
+  löschen.
+- **Verwalten im Browser:** Sender ein- und ausschalten, bearbeiten, aktualisieren, Downloads
+  wiederholen und löschen. Beim Hinzufügen nach Namen in Apple Podcasts suchen (auf dem
+  Server, abschaltbar) und die Feed-URL testen. Die Senderseite zeigt den Stand der
+  Downloads und aktualisiert sich selbst, solange Folgen herunterladen.
+- **Stabile Wiedergabe:** Die App wandelt alle Folgen in ein MP3-Format mit fester Bitrate
+  (Standard 96 kBit/s mono). Beim Verbinden sendet der Server einen Vorlaufpuffer (Standard
+  30 Sekunden), danach in Echtzeit. Bricht die Verbindung ab, verbindet sich der Player
+  automatisch neu.
+- **Player fürs Handy:** Sender antippen zum Hören, nochmals antippen oder **Stopp** zum
+  Beenden. Der Player zeigt die laufende Folge, auch auf dem Sperrbildschirm und im Auto
+  (Media Session).
+- **Eine Live-Zeitleiste pro Sender:** Alle hören dieselbe gemischte Reihenfolge und Stelle.
+- **Mix-Sender:** Sind mehr als ein Sender eingeschaltet, erscheint der Sender **Mix** mit
+  allen Folgen aller eingeschalteten Sender in zufälliger Reihenfolge.
+- **Anzahl der Folgen:** In den Einstellungen festlegen, wie viele der neuesten Folgen pro
+  Sender bleiben (Standard 20, `0` = keine Grenze).
+- **Speicherplatz im Blick:** Downloads halten an, bevor weniger als die Speicherreserve
+  (Standard 500 MB) oder weniger als 20 % frei sind. Bei wenig Speicherplatz löscht die App
+  die ältesten Folgen (global und pro Sender abschaltbar) – aber nur, wenn das genug Platz
+  frei macht. Vorübergehende Download-Fehler wiederholt die App automatisch.
+- **Archivtaugliche Dateien:** Die MP3-Dateien haben ID3-Tags (siehe [Archiv](#archiv)).
+- **Telegram-Benachrichtigungen:** Bei Feed- und Download-Fehlern, wenig Speicherplatz und
+  gelöschten Folgen sendet die App eine Nachricht. Bot-Token und Chat-ID in den
+  Einstellungen eintragen; dort gibt es eine Anleitung und eine Testnachricht.
+- **Statuspunkte:** Angemeldet zeigt ein Punkt oben rechts offene Downloads und neue
+  Versionen (orange) oder blockierte Downloads (rot).
+- **Keine Inhalte von Dritten im Browser**, Oberfläche auf Deutsch und Englisch, helles und
+  dunkles Design.
 
-![Stations](docs/screenshots/stations.png)
+![Senderliste](docs/screenshots/stations.png)
 
-![Settings](docs/screenshots/settings.png)
+![Einstellungen](docs/screenshots/settings.png)
 
-## Configuration
+## Konfiguration
 
-Bootstrap, secret and format settings are in `.env`; [`.env.example`](.env.example) explains
-each one. After a change: `docker compose up -d`. Runtime settings (prebuffer, feed refresh
-interval, download bandwidth limit, storage reserve, episode limit, pruning, theme/language)
-are available in the web GUI and stored in the database.
+Start-, Sicherheits- und Formateinstellungen stehen in `.env`; [`.env.example`](.env.example)
+erklärt jede. Nach einer Änderung: `docker compose up -d`. Alles andere (Vorlaufpuffer,
+Feed-Aktualisierung, Download-Begrenzung, Speicherreserve, Anzahl der Folgen, Löschen bei
+wenig Speicherplatz, Feeds aus dem lokalen Netz, Telegram, Design, Sprache) steht in der
+Weboberfläche unter **Einstellungen** und wird in der Datenbank gespeichert.
 
-| Variable | Default | Meaning |
+| Variable | Standard | Bedeutung |
 |---|---|---|
-| `PODCAST_RADIO_VERSION` | set by `setup.sh` | installed release |
-| `PODCAST_RADIO_BIND` | `127.0.0.1` | published address; `0.0.0.0` exposes the app directly |
-| `PODCAST_RADIO_PORT` | `8000` | published port |
-| `PODCAST_RADIO_UPDATE_CHECK` | `true` | daily check for new releases on GitHub |
-| `PODCAST_RADIO_SECRET_KEY` | generated | signs the session cookie |
-| `PODCAST_RADIO_ADMIN_USER` | `admin` | GUI username (plain text in `.env`) |
-| `PODCAST_RADIO_ADMIN_PASSWORD` | generated | GUI password (plain text in `.env`, min. 12 characters) |
-| `PODCAST_RADIO_BITRATE` | `96k` | MP3 bitrate of downloads and stream |
-| `PODCAST_RADIO_CHANNELS` | `1` | `1` mono or `2` stereo |
-| `PODCAST_RADIO_PODCAST_SEARCH` | `true` | search Apple Podcasts (iTunes Search API) when adding stations; `false` disables external search |
-| `PODCAST_RADIO_SEARCH_COUNTRY` | `AT` | Apple storefront country code for search results |
-| `PODCAST_RADIO_COOKIE_SECURE` | `false` | `true` behind HTTPS/reverse proxy |
-| `TZ` | host timezone | time zone for logs and dates |
+| `PODCAST_RADIO_VERSION` | von `setup.sh` gesetzt | installierte Version |
+| `PODCAST_RADIO_BIND` | `127.0.0.1` | Adresse, auf der die App erreichbar ist; `0.0.0.0` = alle Netzwerke |
+| `PODCAST_RADIO_PORT` | `8000` | Port |
+| `PODCAST_RADIO_UPDATE_CHECK` | `true` | täglich bei GitHub nach neuen Versionen suchen |
+| `PODCAST_RADIO_SECRET_KEY` | erzeugt | signiert das Sitzungs-Cookie |
+| `PODCAST_RADIO_ADMIN_USER` | `admin` | Benutzername der Oberfläche (Klartext in `.env`) |
+| `PODCAST_RADIO_ADMIN_PASSWORD` | erzeugt | Passwort der Oberfläche (Klartext in `.env`, mindestens 12 Zeichen) |
+| `PODCAST_RADIO_BITRATE` | `96k` | MP3-Bitrate von Downloads und Stream |
+| `PODCAST_RADIO_CHANNELS` | `1` | `1` mono oder `2` stereo |
+| `PODCAST_RADIO_PODCAST_SEARCH` | `true` | Suche in Apple Podcasts beim Hinzufügen; `false` schaltet sie aus |
+| `PODCAST_RADIO_SEARCH_COUNTRY` | `AT` | Ländercode für die Suchergebnisse |
+| `PODCAST_RADIO_COOKIE_SECURE` | `false` | `true` = Cookie immer nur über HTTPS; über HTTPS setzt die App es ohnehin |
+| `PODCAST_RADIO_TRUSTED_PROXIES` | leer | Reverse Proxys, deren `X-Forwarded-For` gilt; leer = 127.0.0.1 und Docker-Gateway |
+| `PODCAST_RADIO_MAX_STREAMS` | `50` | höchstens so viele Hörer gleichzeitig |
+| `TZ` | Zeitzone des Servers | Zeitzone für Logs und Datumsangaben |
 
-## Operation
+Benutzername und Passwort ändern: in `.env` bearbeiten, dann `docker compose up -d`. Das
+meldet alle Sitzungen ab.
 
-### Commands
+## Betrieb
+
+### Befehle
 
 ```sh
-./setup.sh status          # containers, health, installed and latest version
-./setup.sh update [X.Y.Z]  # update to the latest or a given release
-./setup.sh rollback        # previous version and the data from before the last update
-./setup.sh backup          # backup of data/, .env and compose.yaml into backups/
-./setup.sh uninstall       # stop and remove the app; asks before deleting data
+./setup.sh status          # Container, Zustand, installierte und neueste Version
+./setup.sh update [X.Y.Z]  # auf die neueste oder eine bestimmte Version aktualisieren
+./setup.sh rollback        # vorherige Version mit den Daten von vor dem letzten Update
+./setup.sh backup          # Backup von data/, .env und compose.yaml in backups/
+./setup.sh uninstall       # App stoppen und entfernen; fragt vor dem Löschen der Daten
 ./setup.sh help
 ```
 
-Without the script:
+Ohne Skript:
 
 ```sh
 # in .env: PODCAST_RADIO_VERSION=X.Y.Z
 docker compose pull && docker compose up -d
 ```
 
-Local changes to the compose setup go into `compose.override.yaml`; updates never touch it.
-Data (SQLite database and downloaded episodes) lives under `./data`.
+Eigene Änderungen am Compose-Setup in `compose.override.yaml` eintragen; Updates ändern diese
+Datei nie. Die Daten (SQLite-Datenbank und Folgen) liegen unter `./data`. Der Container läuft
+mit schreibgeschütztem Dateisystem und ohne zusätzliche Rechte; eigene Erweiterungen dürfen
+nur nach `/data` und `/tmp` schreiben.
 
-### Reverse proxy and TLS
+### Zugriff aus dem Heimnetz
 
-Run the app behind a reverse proxy with a certificate and set
-`PODCAST_RADIO_COOKIE_SECURE=true` (and usually `PODCAST_RADIO_BIND=127.0.0.1`).
-The stream is an endless MP3 response, so buffering must be off and timeouts long enough.
-Keep the original `Host`/`X-Forwarded-Proto` headers so login cookies and HSTS work.
+Standardmäßig ist die App nur auf dem Server selbst erreichbar (`127.0.0.1`). Für Handys im
+Heimnetz:
 
-Example for **Caddy**:
+1. In `.env` `PODCAST_RADIO_BIND=0.0.0.0` setzen.
+2. `docker compose up -d` ausführen.
+3. Auf dem Handy `http://<IP-Adresse des Servers>:8000` öffnen.
+
+Für den Zugriff aus dem Internet einen Reverse Proxy mit HTTPS verwenden (nächster
+Abschnitt) und `PODCAST_RADIO_BIND=127.0.0.1` lassen.
+
+### Reverse Proxy und TLS
+
+Der Stream ist eine endlose MP3-Antwort: Pufferung im Proxy ausschalten und lange Timeouts
+setzen. Die Header `Host` und `X-Forwarded-Proto` weitergeben, damit Anmeldung und HSTS
+funktionieren. Ein Reverse Proxy auf demselben Server gilt automatisch als vertrauenswürdig;
+die Login-Sperre sieht dann die echten Adressen der Clients.
+
+Beispiel für **Caddy**:
 
 ```caddyfile
 radio.example.org {
@@ -143,7 +160,7 @@ radio.example.org {
 }
 ```
 
-Example for **nginx**:
+Beispiel für **nginx**:
 
 ```nginx
 server {
@@ -170,7 +187,7 @@ server {
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
 
-        # Endless MP3 stream: no buffering, long timeouts (avoids audio hiccups).
+        # Endloser MP3-Stream: keine Pufferung, lange Timeouts (keine Aussetzer).
         proxy_buffering off;
         proxy_cache off;
         proxy_request_buffering off;
@@ -180,7 +197,7 @@ server {
 }
 ```
 
-Example for **Apache** (2.4, e.g. Debian/Ubuntu `sites-available/podcast-radio.conf`):
+Beispiel für **Apache** (2.4, z. B. Debian/Ubuntu `sites-available/podcast-radio.conf`):
 
 ```apache
 <VirtualHost *:80>
@@ -199,70 +216,86 @@ Example for **Apache** (2.4, e.g. Debian/Ubuntu `sites-available/podcast-radio.c
     RequestHeader set X-Forwarded-Proto "https"
     ProxyTimeout 3600
 
-    # flushpackets avoids buffering the endless MP3 stream -> fewer playback hiccups.
+    # flushpackets verhindert die Pufferung des endlosen MP3-Streams.
     ProxyPass / http://127.0.0.1:8000/ flushpackets=on
     ProxyPassReverse / http://127.0.0.1:8000/
 </VirtualHost>
 ```
 
-Enable the needed Apache modules and reload:
+Die nötigen Apache-Module aktivieren und neu laden:
 `sudo a2enmod proxy proxy_http headers ssl rewrite && sudo systemctl reload apache2`.
 
-### Backup and restore
+### Backup und Wiederherstellung
 
-`./setup.sh backup` writes `backups/<app>-<timestamp>.tar.gz` with `data/`, `.env` and
-`compose.yaml`. Copy it to another system as well. Restore on a new server: install, stop
-with `docker compose down`, unpack the archive in the installation folder, start with
-`docker compose up -d`.
+`./setup.sh backup` schreibt `backups/<app>-<Zeitstempel>.tar.gz` mit `data/`, `.env` und
+`compose.yaml`. Das Skript behält die 7 neuesten Backups. Passt ein Backup nicht mehr auf die
+Festplatte, bricht es ab und ändert nichts; alte Backups dann löschen oder auf ein anderes
+System kopieren. Backups liegen auf derselben Festplatte wie die Folgen: Wird der
+Speicherplatz knapp, halten Downloads an.
 
-### Transcoding
+Auf einem neuen Server wiederherstellen: installieren, mit `docker compose down` stoppen, das
+Archiv im Installationsordner entpacken, mit `docker compose up -d` starten.
 
-Episodes are transcoded **once when downloaded**, never while streaming. The feed's original
-file is written to `data/tmp/` only temporarily, converted with `ffmpeg` (`libmp3lame`,
-constant bitrate `PODCAST_RADIO_BITRATE`, `44100 Hz`, `PODCAST_RADIO_CHANNELS`, default mono)
-and deleted afterwards. Only the normalized MP3 remains under
-`data/media/<station-id>/<episode-id>.mp3`; the original files are **not kept**. Changing
-`PODCAST_RADIO_BITRATE` or `PODCAST_RADIO_CHANNELS` affects new downloads only, existing
-episodes are not re-encoded automatically.
+### Rollback
 
-### Archive
+`./setup.sh rollback` stellt die Version und die Daten von vor dem letzten Update wieder her.
+Vorher sichert das Skript den aktuellen Stand. Alles, was seit dem Update geändert wurde, geht
+verloren.
 
-Downloaded episodes are normalized MP3 files under `data/media/<station-id>/<episode-id>.mp3`.
-The internal ID filenames keep the mapping stable when feed titles change or new episodes
-arrive; `data/podcast-radio.sqlite3` maps each file to its station, title, feed GUID,
-publication date and source URL. Every new download is tagged with ID3 metadata:
+### Umwandlung
 
-- `title`: episode title
-- `artist` / `album`: station title
-- `date`: publication date (`YYYY-MM-DD`)
+Die App wandelt jede Folge **einmal beim Herunterladen** um, nie beim Abspielen. Die
+Originaldatei liegt nur kurz in `data/tmp/`. `ffmpeg` wandelt sie um (`libmp3lame`, feste
+Bitrate `PODCAST_RADIO_BITRATE`, 44100 Hz, `PODCAST_RADIO_CHANNELS`, Standard mono); danach
+löscht die App das Original. Nur die MP3-Datei bleibt unter
+`data/media/<Sender-ID>/<Folgen-ID>.mp3`. Eine Änderung von Bitrate oder Kanälen gilt nur für
+neue Downloads; vorhandene Folgen bleiben unverändert.
 
-Copying `data/` (or `./setup.sh backup`) therefore keeps an archive that normal audio players
-can browse and sort by podcast and date even without the app. Older files downloaded before
-this tagging was added keep their old tags until they are downloaded/transcoded again.
+### Archiv
 
-### Troubleshooting
+Die Folgen liegen als MP3-Dateien unter `data/media/<Sender-ID>/<Folgen-ID>.mp3`. Die
+Dateinamen mit internen IDs bleiben gleich, wenn sich Titel im Feed ändern;
+`data/podcast-radio.sqlite3` ordnet jede Datei Sender, Titel, Feed-GUID, Datum und Quell-URL
+zu. Jeder neue Download hat ID3-Tags:
+
+- `title`: Titel der Folge
+- `artist` / `album`: Titel des Senders
+- `date`: Veröffentlichungsdatum (`JJJJ-MM-TT`)
+
+Eine Kopie von `data/` (oder `./setup.sh backup`) ist damit auch ohne die App ein Archiv, das
+normale Audio-Player nach Podcast und Datum sortieren. Ältere Dateien behalten ihre alten
+Tags, bis die App sie erneut herunterlädt.
+
+### Fehlersuche
 
 ```sh
 docker compose ps
 docker compose logs --tail 100 app
 ```
 
-- **No episodes appear:** open the station and press **Refresh now**; feed errors are shown
-  on the station page.
-- **Playback still stutters:** lower `PODCAST_RADIO_BITRATE` to `64k` (and keep
-  `PODCAST_RADIO_CHANNELS=1`), or raise the prebuffer in Settings to `60` seconds.
-- **Disk full / downloads paused:** the storage guard pauses when free space is below the
-  configured reserve or below 20 % (the player shows a warning at > 80 % used).
-  Check whether "discard oldest episodes when storage is low" is enabled in Settings and on
-  the station; otherwise lower the episode limit or free space on the data volume. Pending
-  episodes continue automatically once space is free.
-- **Forgot admin password:** edit `PODCAST_RADIO_ADMIN_PASSWORD` in `.env` and run
-  `docker compose up -d`; changing it signs out all existing sessions.
+- **Keine Folgen erscheinen:** Den Sender öffnen und **Jetzt aktualisieren** wählen. Die
+  Senderseite zeigt Feed-Fehler.
+- **Feed aus dem Heimnetz lädt nicht:** Die App verbindet sich standardmäßig nicht mit
+  Adressen im Heimnetz. In **Einstellungen → Stream und Speicherplatz** „Feeds und Audio aus
+  dem lokalen Netz erlauben“ einschalten.
+- **Wiedergabe stockt:** `PODCAST_RADIO_BITRATE` auf `64k` senken (und
+  `PODCAST_RADIO_CHANNELS=1` lassen) oder den Vorlaufpuffer in den Einstellungen auf
+  60 Sekunden erhöhen.
+- **Downloads angehalten:** Weniger als die Speicherreserve oder weniger als 20 % sind frei.
+  Prüfen, ob „Bei wenig Speicherplatz die ältesten Folgen löschen“ in den Einstellungen und
+  beim Sender eingeschaltet ist. Sonst die Anzahl der Folgen senken oder Speicherplatz frei
+  machen, zum Beispiel alte Backups in `backups/` löschen. Wartende Folgen laden danach
+  automatisch.
+- **Passwort vergessen:** `PODCAST_RADIO_ADMIN_PASSWORD` in `.env` ändern und
+  `docker compose up -d` ausführen. Das meldet alle Sitzungen ab.
+- **Zustand „unhealthy“:** `/healthz` meldet einen Fehler, wenn die Datenbank nicht
+  erreichbar ist oder die Hintergrundarbeit 15 Minuten keinen Fortschritt macht. Das Log
+  zeigt den Grund; `docker compose restart` startet die App neu.
 
-## Development
+## Entwicklung
 
-Instructions for development and for coding agents are in [AGENTS.md](AGENTS.md),
-decisions with their reasons in [docs/adr/](docs/adr/README.md).
+Anleitungen für Entwicklung und Coding-Agents stehen in [AGENTS.md](AGENTS.md),
+Entscheidungen mit Begründung in [docs/adr/](docs/adr/README.md).
 
 ```sh
 git clone https://github.com/reschcloud/podcast-radio.git
@@ -274,11 +307,10 @@ PODCAST_RADIO_DATA_DIR=./data PODCAST_RADIO_SECRET_KEY=dev-secret-dev-secret-dev
   .venv/bin/uvicorn app.main:app --reload --port 8000
 ```
 
-The container image includes `ffmpeg` for normalizing downloads. Tests:
+Das Container-Image enthält `ffmpeg` für die Umwandlung. Tests und Prüfungen:
 `.venv/bin/pytest`, `.venv/bin/ruff check .`, `.venv/bin/ruff format --check .`.
 
-## License
+## Lizenz
 
-Podcast Radio is licensed under the [European Union Public Licence 1.2](LICENSE)
-(EUPL-1.2). Third-party components and their licenses are listed in
-[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Podcast Radio steht unter der [European Union Public Licence 1.2](LICENSE) (EUPL-1.2).
+Drittkomponenten und ihre Lizenzen stehen in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

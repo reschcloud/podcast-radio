@@ -1,6 +1,6 @@
 # 0012 – Storage reserve default back to 500 MB
 
-- Status: accepted
+- Status: superseded by 0014
 - Date: 2026-12-15
 
 ## Context

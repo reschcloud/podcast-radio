@@ -10,7 +10,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .. import appsettings, feeds, podcastsearch, updatecheck
+from .. import appsettings, feeds, notify, podcastsearch, updatecheck
 from ..config import get_settings
 from ..db import get_db
 from ..i18n import t
@@ -27,6 +27,16 @@ from .common import (
 )
 
 router = APIRouter(prefix="/admin")
+
+
+def _not_found(request: Request):
+    return render(
+        request,
+        "error.html",
+        title=t("Not found"),
+        message=t("The page or the item does not exist."),
+        status_code=404,
+    )
 
 
 def _station_dict(station: Station) -> dict:
@@ -80,15 +90,15 @@ def _validate_station_form(
     if slug and not valid_slug(slug):
         errors["slug"] = t("Use only lowercase letters, digits and hyphens.")
     if slug == "mix":
-        errors["slug"] = t("This slug is reserved for the Mix station.")
+        errors["slug"] = t("This short name is reserved for the Mix station.")
     elif slug:
         query = select(Station).where(Station.slug == slug)
         if exclude_id is not None:
             query = query.where(Station.id != exclude_id)
         if db.scalar(query) is not None:
-            errors["slug"] = t("This slug is already used by another station.")
+            errors["slug"] = t("Another station uses this short name.")
     if not slug and "slug" not in errors:
-        errors["slug"] = t("Enter a slug.")
+        errors["slug"] = t("Enter a short name.")
     return errors, title, feed_url, slug
 
 
@@ -213,7 +223,7 @@ def station_create(
     db.commit()
     sync_mix_station(db)
     worker.wake()
-    flash(request, t("Station added. The feed is fetched in the background."))
+    flash(request, t("Station added. The app reads the feed in the background."))
     return redirect_to(request, f"/admin/stations/{station.id}")
 
 
@@ -240,7 +250,7 @@ def station_search(
     verify_csrf(request, {"_csrf": csrf_token})
     if not get_settings().podcast_search:
         return JSONResponse(
-            {"ok": False, "message": t("Podcast search is switched off.")},
+            {"ok": False, "message": t("Podcast search is off.")},
             status_code=403,
         )
     term = query.strip()
@@ -300,6 +310,15 @@ def station_test_url(
         )
     try:
         preview = feeds.preview_feed(url)
+    except feeds.BlockedAddressError:
+        return JSONResponse(
+            {
+                "ok": False,
+                "message": t(
+                    'This address is in the local network. To use it, switch on "Allow feeds and audio from the local network" in Settings.'  # noqa: E501
+                ),
+            }
+        )
     except Exception as exc:
         return JSONResponse(
             {
@@ -313,6 +332,7 @@ def station_test_url(
     return JSONResponse(
         {
             "ok": True,
+            "title": preview.title,
             "message": t(
                 "Feed is valid: {title} ({n} episodes with audio).",
                 title=title,
@@ -401,6 +421,50 @@ def station_detail(station_id: int, request: Request, db: Session = Depends(get_
     return _station_detail_render(request, db, station)
 
 
+@router.post("/stations/{station_id}/toggle")
+def station_toggle(
+    station_id: int,
+    request: Request,
+    csrf_token: str = Form("", alias="_csrf"),
+    db: Session = Depends(get_db),
+):
+    verify_csrf(request, {"_csrf": csrf_token})
+    station = db.get(Station, station_id)
+    if station is None or station.is_mix:
+        return _not_found(request)
+    station.enabled = not station.enabled
+    station.updated_at = utcnow()
+    db.commit()
+    sync_mix_station(db)
+    worker.wake()
+    if station.enabled:
+        flash(request, t("{title} is on. The app downloads the episodes now.", title=station.title))
+    else:
+        flash(request, t("{title} is off.", title=station.title))
+    return redirect_to(request, "/admin")
+
+
+@router.get("/stations/{station_id}/status")
+def station_status(station_id: int, db: Session = Depends(get_db)):
+    """Episode counts for the automatic refresh of the station page."""
+    station = db.get(Station, station_id)
+    if station is None or station.is_mix:
+        return JSONResponse({"ok": False}, status_code=404)
+    data = _station_dict(station)
+    return JSONResponse(
+        {
+            "ok": True,
+            "ready": data["ready"],
+            "pending": data["pending"],
+            "failed": data["failed"],
+            "total": data["total"],
+            "last_refresh_at": station.last_refresh_at.isoformat()
+            if station.last_refresh_at
+            else None,
+        }
+    )
+
+
 @router.post("/stations/{station_id}/refresh")
 def station_refresh(
     station_id: int,
@@ -450,9 +514,11 @@ def station_retry(
     for episode in failed:
         episode.status = "pending"
         episode.error = ""
+        episode.attempts = 0
+        episode.next_attempt_at = None
     db.commit()
     worker.wake()
-    flash(request, t("Marked {n} episode(s) for a new download.", n=len(failed)))
+    flash(request, t("The app downloads {n} episode(s) again.", n=len(failed)))
     return redirect_to(request, f"/admin/stations/{station_id}")
 
 
@@ -489,9 +555,10 @@ def station_delete(
             danger=True,
         )
     title = station.title
-    feeds.remove_station_media(station_id)
     db.delete(station)
     db.commit()
+    # Files go only after the commit: a failed commit must not leave episodes without files.
+    feeds.remove_station_media(station_id)
     sync_mix_station(db)
     flash(request, t("Deleted {title}.", title=title))
     return redirect_to(request, "/admin")
@@ -521,8 +588,12 @@ def settings_page(request: Request, db: Session = Depends(get_db)):
         refresh_minutes=appsettings.get_int(db, "refresh_minutes", settings.refresh_minutes),
         download_limit_kbps=appsettings.get_int(db, "download_limit_kbps", 0),
         min_free_mb=appsettings.get_int(db, "min_free_mb", settings.min_free_mb),
-        telegram_bot_token=appsettings.get_setting(db, "telegram_bot_token", "") or "",
+        # The token is never sent back to the browser (write-only field).
+        telegram_token_set=bool(
+            (appsettings.get_setting(db, "telegram_bot_token", "") or "").strip()
+        ),
         telegram_chat_id=appsettings.get_setting(db, "telegram_chat_id", "") or "",
+        allow_private_networks=appsettings.get_bool(db, "allow_private_networks", False),
         human_bytes=human_bytes,
     )
 
@@ -565,7 +636,7 @@ def settings_episode_limit(
     db.commit()
     removed = feeds.enforce_episode_limits(limit)
     worker.wake()
-    flash(request, t("Settings saved. {n} old episode(s) removed.", n=removed))
+    flash(request, t("Settings saved. {n} old episode(s) deleted.", n=removed))
     return redirect_to(request, "/admin/settings")
 
 
@@ -576,6 +647,7 @@ def settings_stream(
     refresh_minutes: str = Form(""),
     download_limit_kbps: str = Form(""),
     min_free_mb: str = Form(""),
+    allow_private_networks: str = Form(""),
     csrf_token: str = Form("", alias="_csrf"),
     db: Session = Depends(get_db),
 ):
@@ -600,6 +672,11 @@ def settings_stream(
     appsettings.set_setting(db, "refresh_minutes", str(refresh))
     appsettings.set_setting(db, "download_limit_kbps", str(download_limit))
     appsettings.set_setting(db, "min_free_mb", str(min_free))
+    appsettings.set_bool(
+        db,
+        "allow_private_networks",
+        form_bool({"allow_private_networks": allow_private_networks}, "allow_private_networks"),
+    )
     db.commit()
     worker.wake()
     flash(request, t("Settings saved."))
@@ -611,11 +688,21 @@ def settings_telegram(
     request: Request,
     telegram_bot_token: str = Form(""),
     telegram_chat_id: str = Form(""),
+    telegram_off: str = Form(""),
     csrf_token: str = Form("", alias="_csrf"),
     db: Session = Depends(get_db),
 ):
     verify_csrf(request, {"_csrf": csrf_token})
-    token = telegram_bot_token.strip()
+    if form_bool({"telegram_off": telegram_off}, "telegram_off"):
+        appsettings.set_setting(db, "telegram_bot_token", "")
+        appsettings.set_setting(db, "telegram_chat_id", "")
+        db.commit()
+        flash(request, t("Telegram notifications are off."))
+        return redirect_to(request, "/admin/settings")
+    # An empty token field keeps the stored token: the page never shows it.
+    token = telegram_bot_token.strip() or (
+        appsettings.get_setting(db, "telegram_bot_token", "") or ""
+    )
     chat_id = telegram_chat_id.strip()
     if (token and not chat_id) or (chat_id and not token):
         flash(
@@ -632,12 +719,26 @@ def settings_telegram(
     return redirect_to(request, "/admin/settings")
 
 
+@router.post("/settings/telegram/test")
+def settings_telegram_test(request: Request, csrf_token: str = Form("", alias="_csrf")):
+    verify_csrf(request, {"_csrf": csrf_token})
+    if not notify.is_configured():
+        flash(request, t("Enter a Telegram bot token and chat ID first."), "error")
+    elif notify.send_telegram(t("Podcast Radio: test message. Notifications work.")):
+        flash(request, t("Test message sent. Look in Telegram."))
+    else:
+        flash(
+            request, t("Telegram did not accept the message. Check the token and chat ID."), "error"
+        )
+    return redirect_to(request, "/admin/settings")
+
+
 @router.post("/settings/check-update")
 def settings_check_update(request: Request, csrf_token: str = Form("", alias="_csrf")):
     verify_csrf(request, {"_csrf": csrf_token})
     result = updatecheck.check_for_update(force=True)
     if result == "disabled":
-        flash(request, t("Update check is switched off."), "warn")
+        flash(request, t("The update check is off."), "warn")
     elif result == "failed":
         flash(request, t("Could not reach GitHub. Try again later."), "error")
     elif result == "available":
@@ -645,5 +746,5 @@ def settings_check_update(request: Request, csrf_token: str = Form("", alias="_c
         version = notice.version if notice else "?"
         flash(request, t("Version {version} is available.", version=version))
     else:
-        flash(request, t("You are running the latest version."))
+        flash(request, t("The latest version is installed."))
     return redirect_to(request, "/admin/settings")

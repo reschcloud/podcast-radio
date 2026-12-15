@@ -24,23 +24,44 @@ from .common import (
 
 router = APIRouter()
 
+# Failed logins per client address. Only failures count, so the operator is not locked
+# out by their own successful logins; a success clears the address.
 _attempts: dict[str, deque[float]] = {}
 _attempts_lock = threading.Lock()
 LIMIT = 5
 WINDOW_SECONDS = 60
+MAX_TRACKED = 10000
+
+
+def _prune(now: float) -> None:
+    cutoff = now - WINDOW_SECONDS
+    for ip in [ip for ip, entries in _attempts.items() if not entries or entries[-1] < cutoff]:
+        del _attempts[ip]
 
 
 def _rate_limited(ip: str) -> bool:
     now = time.monotonic()
     cutoff = now - WINDOW_SECONDS
     with _attempts_lock:
-        entries = _attempts.setdefault(ip, deque())
+        entries = _attempts.get(ip)
+        if not entries:
+            return False
         while entries and entries[0] < cutoff:
             entries.popleft()
-        if len(entries) >= LIMIT:
-            return True
-        entries.append(now)
-        return False
+        return len(entries) >= LIMIT
+
+
+def _record_failure(ip: str) -> None:
+    now = time.monotonic()
+    with _attempts_lock:
+        if len(_attempts) >= MAX_TRACKED:
+            _prune(now)
+        _attempts.setdefault(ip, deque(maxlen=LIMIT * 2)).append(now)
+
+
+def _clear_failures(ip: str) -> None:
+    with _attempts_lock:
+        _attempts.pop(ip, None)
 
 
 @router.get("/login", response_class=HTMLResponse, name="login")
@@ -87,6 +108,7 @@ def login_submit(
         password.encode("utf-8"), settings.admin_password.encode("utf-8")
     )
     if not (username_ok and password_ok):
+        _record_failure(client)
         return render(
             request,
             "login.html",
@@ -97,6 +119,7 @@ def login_submit(
             error=t("Wrong username or password."),
             status_code=400,
         )
+    _clear_failures(client)
     request.session.clear()
     request.session["user"] = settings.admin_user
     request.session["pwf"] = password_fingerprint(settings)
