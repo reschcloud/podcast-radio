@@ -19,3 +19,4 @@ rewritten; a changed decision gets a new ADR that supersedes the old one.
 | [0011](0011-admin-credentials-env.md) | GUI credentials in .env, plain text | accepted |
 | [0012](0012-storage-reserve-default-500.md) | Storage reserve default back to 500 MB | accepted |
 | [0013](0013-prune-oldest-on-low-storage.md) | Prune oldest episodes on low storage (global and per station) | accepted |
+| [0014](0014-runtime-settings-gui.md) | Runtime settings in the GUI (database), not .env | accepted |

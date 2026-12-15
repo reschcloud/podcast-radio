@@ -57,8 +57,6 @@
   "Check GitHub once a day for a new release": "Einmal täglich bei GitHub nach einer neuen Version suchen",
   "Check now": "Jetzt prüfen",
   "Bitrate": "Bitrate",
-  "Prebuffer": "Vorlaufpuffer",
-  "Feed refresh": "Feed-Aktualisierung",
   "Disk space": "Speicherplatz",
   "{free} free of {total}": "{free} frei von {total}",
   "Delete station": "Sender löschen",
@@ -139,7 +137,12 @@
   "Only active while the global option is enabled in Settings.": "Nur aktiv, solange die globale Option in den Einstellungen eingeschaltet ist.",
   "When storage is low, discard oldest episodes instead of pausing downloads": "Bei Speicherknappheit älteste Folgen verwerfen statt Downloads zu pausieren",
   "When enabled, each station can opt in or out of this behavior.": "Wenn eingeschaltet, kann jeder Sender dieses Verhalten ein- oder ausschalten.",
-  "Bitrate, channels, prebuffer and feed refresh are configured in .env.": "Bitrate, Kanäle, Vorlaufpuffer und Feed-Aktualisierung werden in der .env eingestellt.",
   "Mono": "Mono",
-  "Stereo": "Stereo"
+  "Stereo": "Stereo",
+  "Prebuffer (seconds)": "Vorlaufpuffer (Sekunden)",
+  "Feed refresh (minutes)": "Feed-Aktualisierung (Minuten)",
+  "Download limit (kBit/s, 0 = unlimited)": "Download-Begrenzung (kBit/s, 0 = unbegrenzt)",
+  "Storage reserve (MB)": "Speicherreserve (MB)",
+  "Enter valid numbers for the stream settings.": "Bitte gültige Zahlen für die Stream-Einstellungen eingeben.",
+  "Bitrate and channels are configured in .env.": "Bitrate und Kanäle werden in der .env eingestellt."
 }

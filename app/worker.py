@@ -15,7 +15,7 @@ from datetime import timedelta
 
 from sqlalchemy import select
 
-from . import feeds, updatecheck
+from . import appsettings, feeds, updatecheck
 from .config import Settings, get_settings
 from .db import SessionLocal
 from .models import Episode, Station, utcnow
@@ -85,12 +85,15 @@ class Worker:
         now = utcnow()
         due: list[int] = []
         with SessionLocal() as db:
+            refresh_minutes = max(
+                1, appsettings.get_int(db, "refresh_minutes", settings.refresh_minutes)
+            )
             stations = db.scalars(
                 select(Station).where(Station.enabled.is_(True), Station.is_mix.is_(False))
             ).all()
             for station in stations:
                 last = as_utc(station.last_refresh_at)
-                if last is None or now - last >= timedelta(minutes=settings.refresh_minutes):
+                if last is None or now - last >= timedelta(minutes=refresh_minutes):
                     due.append(station.id)
         for station_id in due:
             try:

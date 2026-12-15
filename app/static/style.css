@@ -453,18 +453,25 @@ input[type="text"], input[type="url"], input[type="password"], input[type="searc
   font-size: var(--fs);
 }
 input[aria-invalid="true"] { outline: 2px solid var(--err); }
-.limit-field { max-width: 480px; }
-.limit-field label { color: var(--muted); font-weight: 500; }
-.limit-field input {
+.limit-field, .number-field { max-width: 480px; }
+.limit-field label, .number-field label { color: var(--muted); font-weight: 500; }
+.limit-field input, .number-field input {
   background: var(--bg);
   box-shadow: inset 0 0 0 1px var(--line);
 }
 @media (hover: hover) {
-  .limit-field input:hover { box-shadow: inset 0 0 0 1px var(--muted); }
+  .limit-field input:hover, .number-field input:hover {
+    box-shadow: inset 0 0 0 1px var(--muted);
+  }
 }
-.limit-field input:focus {
+.limit-field input:focus, .number-field input:focus {
   outline: none;
   box-shadow: inset 0 0 0 2px var(--accent);
+}
+.runtime-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px 24px;
 }
 .field-error { color: var(--err-text); }
 .hint { color: var(--muted); }
@@ -635,7 +642,7 @@ progress { width: 100%; max-width: 320px; height: 8px; accent-color: var(--accen
   .input-row { flex-wrap: wrap; }
   .info-grid { grid-template-columns: 1fr; gap: 2px; }
   .info-grid dd { margin-bottom: 8px; }
-  .appearance-grid { grid-template-columns: 1fr; }
+  .appearance-grid, .runtime-grid { grid-template-columns: 1fr; }
   .footer-links { position: static; }
   .btn, .btn-ghost, .btn-danger, .icon-btn { min-height: 44px; }
   input[type="text"], input[type="url"], input[type="password"], input[type="search"], input[type="number"], select { font-size: 16px; }

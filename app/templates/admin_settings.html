@@ -42,11 +42,33 @@
   </section>
 
   <section class="card settings-section">
+    <form method="post" action="{{ root }}/admin/settings/stream" class="form">
+      <input type="hidden" name="_csrf" value="{{ csrf }}">
+      <div class="runtime-grid">
+        <div class="field number-field">
+          <label for="prebuffer_seconds">{{ t("Prebuffer (seconds)") }}</label>
+          <input id="prebuffer_seconds" name="prebuffer_seconds" type="number" min="5" max="300" step="1" value="{{ prebuffer_seconds }}" required>
+        </div>
+        <div class="field number-field">
+          <label for="refresh_minutes">{{ t("Feed refresh (minutes)") }}</label>
+          <input id="refresh_minutes" name="refresh_minutes" type="number" min="5" max="10080" step="1" value="{{ refresh_minutes }}" required>
+        </div>
+        <div class="field number-field">
+          <label for="download_limit_kbps">{{ t("Download limit (kBit/s, 0 = unlimited)") }}</label>
+          <input id="download_limit_kbps" name="download_limit_kbps" type="number" min="0" max="100000" step="1" value="{{ download_limit_kbps }}" required>
+        </div>
+        <div class="field number-field">
+          <label for="min_free_mb">{{ t("Storage reserve (MB)") }}</label>
+          <input id="min_free_mb" name="min_free_mb" type="number" min="0" max="1000000" step="1" value="{{ min_free_mb }}" required>
+        </div>
+      </div>
+      <div class="form-actions">
+        <button type="submit" class="btn">{{ t("Save") }}</button>
+      </div>
+    </form>
     <dl class="info-grid settings-info">
       <dt>{{ t("Bitrate") }}</dt>
       <dd>{{ bitrate[:-1] }} kBit/s · {% if channels == 1 %}{{ t("Mono") }}{% else %}{{ t("Stereo") }}{% endif %}</dd>
-      <dt>{{ t("Prebuffer") }}</dt><dd>{{ prebuffer_seconds }} s</dd>
-      <dt>{{ t("Feed refresh") }}</dt><dd>{{ refresh_minutes }} min</dd>
       <dt>{{ t("Disk space") }}</dt>
       <dd>{{ t("{free} free of {total}", free=human_bytes(disk_free), total=human_bytes(disk_total)) }}
         <progress max="{{ disk_total }}" value="{{ disk_used }}" aria-label="{{ t('Disk space') }}"></progress>
@@ -55,7 +77,7 @@
         {% endif %}
       </dd>
     </dl>
-    <p class="hint settings-hint">{{ t("Bitrate, channels, prebuffer and feed refresh are configured in .env.") }}</p>
+    <p class="hint settings-hint">{{ t("Bitrate and channels are configured in .env.") }}</p>
   </section>
 
   <section class="card settings-section">

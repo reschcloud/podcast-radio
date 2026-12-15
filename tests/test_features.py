@@ -211,11 +211,27 @@ def test_prune_disabled_globally_deletes_nothing(isolated, monkeypatch, tmp_path
     assert feeds.prune_oldest_for_space() == 0
 
 
+def test_throttled_chunks(monkeypatch):
+    response = httpx.Response(200, content=b"x" * 3000)
+    clock = {"now": 0.0}
+    monkeypatch.setattr(feeds.time, "monotonic", lambda: clock["now"])
+
+    def fake_sleep(seconds):
+        clock["now"] += seconds
+
+    monkeypatch.setattr(feeds.time, "sleep", fake_sleep)
+    chunks = list(feeds.throttled_chunks(response, 8))  # 8 kBit/s = 1000 bytes/s
+    assert sum(len(chunk) for chunk in chunks) == 3000
+    assert clock["now"] >= 2.9
+
+
 def test_storage_low_mb_or_percent(isolated, monkeypatch):
     from types import SimpleNamespace
 
     settings = get_settings()
-    monkeypatch.setattr(settings, "min_free_mb", 100)
+    with SessionLocal() as db:
+        appsettings.set_setting(db, "min_free_mb", "100")
+        db.commit()
     mib = 1024 * 1024
     cases = [
         # (total, free, expected_low, reason)

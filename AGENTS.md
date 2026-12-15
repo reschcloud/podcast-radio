@@ -95,8 +95,9 @@ docker compose run --rm app pytest
   untranscoded files as `ready`; mixed codecs/bitrates break concatenation and offsets.
   Filenames are `<episode id>.mp3` for stability; the README "Archive" section documents the
   schema for operators.
-- **Streaming resilience is intentional** (ADR 0006): `iter_stream` sends
-  `PODCAST_RADIO_PREBUFFER_SECONDS` immediately, then paces in real time; the JS player
+- **Streaming resilience is intentional** (ADR 0006): `iter_stream` sends the configured
+  prebuffer (`settings.prebuffer_seconds` in the database) immediately, then paces in real
+  time; the JS player
   reconnects on `error`/`ended`/long stall. `resolve_live` keeps one live timeline per
   station via `StationState.playlist_json`, `position`, `started_at`; appending playlist
   rounds never trims the front because running streams keep using their snapshot.
@@ -117,7 +118,14 @@ docker compose run --rm app pytest
   one accent, flat surfaces, status colors only for state per DESIGN.md).
 - **Playback state is per station and persistent** across restarts; deleting a station must
   remove `data/media/<station id>` too (`feeds.remove_station_media`).
-- **Storage guard:** free space in `data/` must stay above `PODCAST_RADIO_MIN_FREE_MB`
+- **Runtime settings live in the database (`settings` table), editable in the GUI;**
+  `prebuffer_seconds`, `refresh_minutes`, `download_limit_kbps` (0 = unlimited),
+  `min_free_mb`, `episode_limit`, `prune_on_low_storage`. On first start `seed_defaults`
+  copies the current `.env`/config values into the DB (old `.env` values keep working as
+  initial defaults); afterwards the DB value is authoritative. Bitrate/channels stay in
+  `.env` because changing them only affects new transcodes and existing files are not
+  re-encoded (ADR 0014).
+- **Storage guard:** free space in `data/` must stay above the configured storage reserve
   (default 500 MB) **and** at least 20 % free (`MIN_FREE_PERCENT` in `app/feeds.py`); either
   condition triggers `feeds.storage_low()` / `storage_info().low`. `process_pending` skips
   downloads when low; `download_episode` re-checks during streaming and `_transcode` kills

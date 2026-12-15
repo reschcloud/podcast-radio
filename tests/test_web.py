@@ -245,6 +245,49 @@ def test_feed_url_test_endpoint(client, monkeypatch):
     assert no_csrf.status_code == 403
 
 
+def test_stream_settings_route(client):
+    from app import appsettings
+    from app.db import SessionLocal
+
+    _login(client)
+    page = client.get("/admin/settings")
+    assert page.status_code == 200
+    for field in ("prebuffer_seconds", "refresh_minutes", "download_limit_kbps", "min_free_mb"):
+        assert f'name="{field}"' in page.text
+    token = _csrf(page.text)
+    saved = client.post(
+        "/admin/settings/stream",
+        data={
+            "_csrf": token,
+            "prebuffer_seconds": "45",
+            "refresh_minutes": "30",
+            "download_limit_kbps": "500",
+            "min_free_mb": "250",
+        },
+        follow_redirects=False,
+    )
+    assert saved.status_code == 303
+    with SessionLocal() as db:
+        assert appsettings.get_int(db, "prebuffer_seconds", 0) == 45
+        assert appsettings.get_int(db, "refresh_minutes", 0) == 30
+        assert appsettings.get_int(db, "download_limit_kbps", 0) == 500
+        assert appsettings.get_int(db, "min_free_mb", 0) == 250
+    invalid = client.post(
+        "/admin/settings/stream",
+        data={
+            "_csrf": _csrf(client.get("/admin/settings").text),
+            "prebuffer_seconds": "1",
+            "refresh_minutes": "30",
+            "download_limit_kbps": "500",
+            "min_free_mb": "250",
+        },
+        follow_redirects=False,
+    )
+    assert invalid.status_code == 303
+    with SessionLocal() as db:
+        assert appsettings.get_int(db, "prebuffer_seconds", 0) == 45
+
+
 def test_prune_global_setting_controls_station_option(client):
     _login(client)
     settings_page = client.get("/admin/settings")

@@ -53,19 +53,20 @@ something goes wrong, `./setup.sh rollback` returns to the previous version and 
 - **Appearance in Settings:** the single settings menu (**Settings** in the top bar after
   sign-in) contains the auto/light/dark theme choice and the language selector.
 - **Resilient live playback:** episodes are normalized to one constant-bitrate MP3 format
-  (default 96 kbps mono, configurable), the server sends a 30 s prebuffer burst at connect
-  and then stays in real time; the browser keeps the buffer and automatically reconnects at
-  the live position when the network drops.
+  (default 96 kbps mono, configurable via `.env`), the server sends a prebuffer burst at
+  connect (default 30 s, configurable in Settings) and then stays in real time; the browser
+  keeps the buffer and automatically reconnects at the live position when the network drops.
 - **One live timeline per station:** every listener hears the same shuffled playlist and
   position; reconnecting resumes where the station currently is.
 - **Episode limit:** in Settings you choose how many of the newest episodes are kept per
   station (default 20, `0` = unlimited); older episodes and files are removed.
 - **Storage monitoring:** downloads and ffmpeg transcoding stop/pause before the data volume
-  falls below `PODCAST_RADIO_MIN_FREE_MB` or below 20 % free; the GUI shows free space and
-  warns when downloads are paused, including a warning on the player screen. By default, the
-  oldest episodes are discarded to make room when storage is low (configurable globally in
-  Settings and per station, both default on); if disabled or no eligible episodes exist,
-  downloads wait until space is free.
+  falls below the configured reserve (Settings, default 500 MB) or below 20 % free; the GUI
+  shows free space and warns when downloads are paused, including a warning on the player
+  screen. By default, the oldest episodes are discarded to make room when storage is low
+  (configurable globally in Settings and per station, both default on); if disabled or no
+  eligible episodes exist, downloads wait until space is free. Download bandwidth, prebuffer
+  and feed refresh interval are configurable in Settings as well.
 - **Mix station:** as soon as more than one station is enabled, a **Mix** station appears in
   the player and shuffles all episodes across all enabled stations.
 - **Archive-ready downloads:** normalized MP3s carry ID3 tags (episode title as title, station
@@ -80,8 +81,10 @@ something goes wrong, `./setup.sh rollback` returns to the previous version and 
 
 ## Configuration
 
-All settings are in `.env`; [`.env.example`](.env.example) explains each one. After a
-change: `docker compose up -d`.
+Bootstrap, secret and format settings are in `.env`; [`.env.example`](.env.example) explains
+each one. After a change: `docker compose up -d`. Runtime settings (prebuffer, feed refresh
+interval, download bandwidth limit, storage reserve, episode limit, pruning, theme/language)
+are available in the web GUI and stored in the database.
 
 | Variable | Default | Meaning |
 |---|---|---|
@@ -94,9 +97,6 @@ change: `docker compose up -d`.
 | `PODCAST_RADIO_ADMIN_PASSWORD` | generated | GUI password (plain text in `.env`, min. 12 characters) |
 | `PODCAST_RADIO_BITRATE` | `96k` | MP3 bitrate of downloads and stream |
 | `PODCAST_RADIO_CHANNELS` | `1` | `1` mono or `2` stereo |
-| `PODCAST_RADIO_PREBUFFER_SECONDS` | `30` | burst buffer against poor networks |
-| `PODCAST_RADIO_REFRESH_MINUTES` | `60` | feed refresh interval |
-| `PODCAST_RADIO_MIN_FREE_MB` | `500` | reserve: pause downloads/transcoding below this free space or below 20 % free |
 | `PODCAST_RADIO_PODCAST_SEARCH` | `true` | search Apple Podcasts (iTunes Search API) when adding stations; `false` disables external search |
 | `PODCAST_RADIO_SEARCH_COUNTRY` | `AT` | Apple storefront country code for search results |
 | `PODCAST_RADIO_COOKIE_SECURE` | `false` | `true` behind HTTPS/reverse proxy |
@@ -247,9 +247,9 @@ docker compose logs --tail 100 app
 - **No episodes appear:** open the station and press **Refresh now**; feed errors are shown
   on the station page.
 - **Playback still stutters:** lower `PODCAST_RADIO_BITRATE` to `64k` (and keep
-  `PODCAST_RADIO_CHANNELS=1`), or raise `PODCAST_RADIO_PREBUFFER_SECONDS` to `60`.
-- **Disk full / downloads paused:** the storage guard pauses when free space is below
-  `PODCAST_RADIO_MIN_FREE_MB` or below 20 % (the player shows a warning at > 80 % used).
+  `PODCAST_RADIO_CHANNELS=1`), or raise the prebuffer in Settings to `60` seconds.
+- **Disk full / downloads paused:** the storage guard pauses when free space is below the
+  configured reserve or below 20 % (the player shows a warning at > 80 % used).
   Check whether "discard oldest episodes when storage is low" is enabled in Settings and on
   the station; otherwise lower the episode limit or free space on the data volume. Pending
   episodes continue automatically once space is free.

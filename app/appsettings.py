@@ -14,6 +14,10 @@ DEFAULTS: dict[str, str] = {
     "episode_limit": "20",
     "example_stations_seeded": "false",
     "prune_on_low_storage": "true",
+    "prebuffer_seconds": "30",
+    "refresh_minutes": "60",
+    "download_limit_kbps": "0",
+    "min_free_mb": "500",
 }
 
 
@@ -54,7 +58,16 @@ def get_int(db: Session, key: str, default: int) -> int:
 
 
 def seed_defaults(db: Session) -> None:
-    for key, value in DEFAULTS.items():
+    from .config import get_settings
+
+    settings = get_settings()
+    defaults = dict(DEFAULTS)
+    # Runtime settings moved from .env to the GUI: old .env values seed the initial
+    # database values so existing installations keep their behavior.
+    defaults["prebuffer_seconds"] = str(settings.prebuffer_seconds)
+    defaults["refresh_minutes"] = str(settings.refresh_minutes)
+    defaults["min_free_mb"] = str(settings.min_free_mb)
+    for key, value in defaults.items():
         if db.get(Setting, key) is None:
             db.add(Setting(key=key, value=value))
     db.commit()

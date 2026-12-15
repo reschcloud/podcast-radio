@@ -60,20 +60,26 @@ class StorageInfo:
     low: bool
 
 
+def effective_min_free_mb(settings: Settings) -> int:
+    with SessionLocal() as db:
+        return max(0, appsettings.get_int(db, "min_free_mb", settings.min_free_mb))
+
+
 def storage_info(settings: Settings | None = None) -> StorageInfo:
     settings = settings or get_settings()
     settings.ensure_dirs()
+    min_free_mb = effective_min_free_mb(settings)
     usage = shutil.disk_usage(settings.data_dir)
     free_mb = int(usage.free / (1024 * 1024))
     free_percent = (usage.free / usage.total * 100.0) if usage.total else 0.0
-    low = free_mb < settings.min_free_mb or free_percent < MIN_FREE_PERCENT
+    low = free_mb < min_free_mb or free_percent < MIN_FREE_PERCENT
     return StorageInfo(
         total_bytes=int(usage.total),
         used_bytes=int(usage.used),
         free_bytes=int(usage.free),
         free_mb=free_mb,
         free_percent=free_percent,
-        min_free_mb=settings.min_free_mb,
+        min_free_mb=min_free_mb,
         low=low,
     )
 
@@ -84,7 +90,8 @@ def storage_low(settings: Settings | None = None) -> bool:
 
 def storage_error_message(settings: Settings) -> str:
     return (
-        f"storage low (less than {settings.min_free_mb} MB or less than {MIN_FREE_PERCENT:g}% free)"
+        f"storage low (less than {effective_min_free_mb(settings)} MB "
+        f"or less than {MIN_FREE_PERCENT:g}% free)"
     )
 
 
@@ -509,6 +516,23 @@ def _probe_duration(path: Path, settings: Settings) -> float:
     return max(0.1, path.stat().st_size / settings.bytes_per_second)
 
 
+def throttled_chunks(response: httpx.Response, max_kbps: int):
+    """Yield response chunks, optionally capped to max_kbps (0 = unlimited)."""
+    if max_kbps <= 0:
+        yield from response.iter_bytes(chunk_size=65536)
+        return
+    bytes_per_second = max_kbps * 1000 / 8
+    chunk_size = max(1024, min(65536, int(bytes_per_second)))
+    started = time.monotonic()
+    downloaded = 0
+    for chunk in response.iter_bytes(chunk_size=chunk_size):
+        downloaded += len(chunk)
+        delay = started + downloaded / bytes_per_second - time.monotonic()
+        if delay > 0:
+            time.sleep(delay)
+        yield chunk
+
+
 def download_episode(episode_id: int, *, client: httpx.Client | None = None) -> bool:
     """Download and transcode one pending episode. Returns True when ready."""
     settings = get_settings()
@@ -530,6 +554,7 @@ def download_episode(episode_id: int, *, client: httpx.Client | None = None) -> 
             f"{episode.published_at:%Y-%m-%d}" if episode.published_at is not None else ""
         )
         station_title = station.title or station.slug
+        download_limit_kbps = max(0, appsettings.get_int(db, "download_limit_kbps", 0))
         episode.status = "downloading"
         episode.error = ""
         db.commit()
@@ -546,7 +571,7 @@ def download_episode(episode_id: int, *, client: httpx.Client | None = None) -> 
                 response.raise_for_status()
                 since_check = 0
                 with src.open("wb") as handle:
-                    for chunk in response.iter_bytes(chunk_size=65536):
+                    for chunk in throttled_chunks(response, download_limit_kbps):
                         handle.write(chunk)
                         since_check += len(chunk)
                         if since_check >= 1024 * 1024:

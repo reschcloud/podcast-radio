@@ -25,6 +25,7 @@ from pathlib import Path
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from . import appsettings
 from .config import Settings, get_settings
 from .db import SessionLocal
 from .models import Episode, Station, StationState, utcnow
@@ -261,7 +262,10 @@ def iter_stream(station_id: int, now: datetime | None = None) -> Iterator[bytes]
     offset_seconds = live.offset_seconds
     started = time.monotonic()
     sent_seconds = 0.0
-    prebuffer = float(settings.prebuffer_seconds)
+    with SessionLocal() as db:
+        prebuffer = float(
+            max(0, appsettings.get_int(db, "prebuffer_seconds", settings.prebuffer_seconds))
+        )
     chunk_size = 4096
 
     while True:

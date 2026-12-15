@@ -516,8 +516,10 @@ def settings_page(request: Request, db: Session = Depends(get_db)):
         prune_on_low_storage=appsettings.get_bool(db, "prune_on_low_storage", True),
         bitrate=settings.bitrate,
         channels=settings.channels,
-        prebuffer_seconds=settings.prebuffer_seconds,
-        refresh_minutes=settings.refresh_minutes,
+        prebuffer_seconds=appsettings.get_int(db, "prebuffer_seconds", settings.prebuffer_seconds),
+        refresh_minutes=appsettings.get_int(db, "refresh_minutes", settings.refresh_minutes),
+        download_limit_kbps=appsettings.get_int(db, "download_limit_kbps", 0),
+        min_free_mb=appsettings.get_int(db, "min_free_mb", settings.min_free_mb),
         human_bytes=human_bytes,
     )
 
@@ -561,6 +563,43 @@ def settings_episode_limit(
     removed = feeds.enforce_episode_limits(limit)
     worker.wake()
     flash(request, t("Settings saved. {n} old episode(s) removed.", n=removed))
+    return redirect_to(request, "/admin/settings")
+
+
+@router.post("/settings/stream")
+def settings_stream(
+    request: Request,
+    prebuffer_seconds: str = Form(""),
+    refresh_minutes: str = Form(""),
+    download_limit_kbps: str = Form(""),
+    min_free_mb: str = Form(""),
+    csrf_token: str = Form("", alias="_csrf"),
+    db: Session = Depends(get_db),
+):
+    verify_csrf(request, {"_csrf": csrf_token})
+    try:
+        prebuffer = int(prebuffer_seconds.strip())
+        refresh = int(refresh_minutes.strip())
+        download_limit = int(download_limit_kbps.strip())
+        min_free = int(min_free_mb.strip())
+    except ValueError:
+        prebuffer = refresh = download_limit = min_free = -1
+    valid = (
+        5 <= prebuffer <= 300
+        and 5 <= refresh <= 10080
+        and 0 <= download_limit <= 100000
+        and 0 <= min_free <= 1000000
+    )
+    if not valid:
+        flash(request, t("Enter valid numbers for the stream settings."), "error")
+        return redirect_to(request, "/admin/settings")
+    appsettings.set_setting(db, "prebuffer_seconds", str(prebuffer))
+    appsettings.set_setting(db, "refresh_minutes", str(refresh))
+    appsettings.set_setting(db, "download_limit_kbps", str(download_limit))
+    appsettings.set_setting(db, "min_free_mb", str(min_free))
+    db.commit()
+    worker.wake()
+    flash(request, t("Settings saved."))
     return redirect_to(request, "/admin/settings")
 
 
