@@ -18,7 +18,6 @@ from datetime import UTC, datetime, timedelta
 import httpx
 
 from . import __version__, appsettings
-from .config import Settings, get_settings
 from .db import SessionLocal
 
 log = logging.getLogger(__name__)
@@ -28,21 +27,32 @@ DEFAULT_COOLDOWN_MINUTES = 60
 _lock = threading.Lock()
 
 
-def is_configured(settings: Settings | None = None) -> bool:
-    settings = settings or get_settings()
-    return bool(settings.telegram_bot_token.strip() and settings.telegram_chat_id.strip())
+def credentials() -> tuple[str, str]:
+    with SessionLocal() as db:
+        token = (appsettings.get_setting(db, "telegram_bot_token", "") or "").strip()
+        chat_id = (appsettings.get_setting(db, "telegram_chat_id", "") or "").strip()
+    return token, chat_id
+
+
+def is_configured() -> bool:
+    token, chat_id = credentials()
+    return bool(token and chat_id)
 
 
 def send_telegram(
     message: str,
     *,
-    settings: Settings | None = None,
+    token: str | None = None,
+    chat_id: str | None = None,
     client: httpx.Client | None = None,
     timeout: float = 10.0,
 ) -> bool:
-    settings = settings or get_settings()
-    token = settings.telegram_bot_token.strip()
-    chat_id = settings.telegram_chat_id.strip()
+    if token is None or chat_id is None:
+        stored_token, stored_chat = credentials()
+        token = stored_token if token is None else token
+        chat_id = stored_chat if chat_id is None else chat_id
+    token = token.strip()
+    chat_id = chat_id.strip()
     if not token or not chat_id:
         return False
     url = f"https://api.telegram.org/bot{token}/sendMessage"
@@ -103,13 +113,12 @@ def notify_disruption(
     key: str,
     message: str,
     *,
-    settings: Settings | None = None,
     client: httpx.Client | None = None,
     cooldown_minutes: int = DEFAULT_COOLDOWN_MINUTES,
 ) -> bool:
     """Send a Telegram message unless the same key was sent within the cooldown."""
-    settings = settings or get_settings()
-    if not is_configured(settings):
+    token, chat_id = credentials()
+    if not token or not chat_id:
         return False
     now = datetime.now(UTC)
     with _lock:
@@ -117,7 +126,7 @@ def notify_disruption(
             state = _load_state(db)
             if _recently_sent(state, key, now, timedelta(minutes=cooldown_minutes)):
                 return False
-        if not send_telegram(message, settings=settings, client=client):
+        if not send_telegram(message, token=token, chat_id=chat_id, client=client):
             return False
         with SessionLocal() as db:
             state = _load_state(db)

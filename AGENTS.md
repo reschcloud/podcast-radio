@@ -76,8 +76,9 @@ docker compose run --rm app pytest
   Search API); returns title/author/feed URL/episode count, no artwork; switchable with
   `PODCAST_RADIO_PODCAST_SEARCH=false`.
 - `app/updatecheck.py` – daily GitHub release check; `app/notify.py` – Telegram
-  notifications for disruptions (env `PODCAST_RADIO_TELEGRAM_BOT_TOKEN`/`_CHAT_ID`, empty
-  = off) with a 60-minute per-key cooldown stored in `notification_state`;
+  notifications for disruptions (bot token and chat ID are settings in the DB, editable in
+  Settings → Telegram; empty = off) with a 60-minute per-key cooldown stored in
+  `notification_state`;
   `app/security.py` – session key derivation and password fingerprint; GUI credentials come
   from `.env` (ADR 0011).
 - `app/seed.py` – seeds the two disabled example stations (Photography Matters, Audiodump)

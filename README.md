@@ -72,9 +72,9 @@ something goes wrong, `./setup.sh rollback` returns to the previous version and 
 - **Archive-ready downloads:** normalized MP3s carry ID3 tags (episode title as title, station
   as artist/album, publication date) so the media folder stays usable in normal audio players
   and as an archive (see [Archive](#archive)).
-- **Telegram notifications:** disruptions such as feed refresh failures, failed downloads
-  and storage-low download pauses can be sent to a Telegram chat (configure bot token and
-  chat ID in `.env`; repeated events are throttled).
+- **Telegram notifications:** disruptions such as feed refresh failures, failed downloads,
+  storage-low pauses and discarded episodes can be sent to a Telegram chat (bot token and
+  chat ID are configured in Settings; repeated events are throttled).
 - **No third-party resources in the browser**, German and English UI, dark/light/auto theme,
   installable admin account kept in the local database.
 
@@ -102,8 +102,6 @@ are available in the web GUI and stored in the database.
 | `PODCAST_RADIO_CHANNELS` | `1` | `1` mono or `2` stereo |
 | `PODCAST_RADIO_PODCAST_SEARCH` | `true` | search Apple Podcasts (iTunes Search API) when adding stations; `false` disables external search |
 | `PODCAST_RADIO_SEARCH_COUNTRY` | `AT` | Apple storefront country code for search results |
-| `PODCAST_RADIO_TELEGRAM_BOT_TOKEN` | empty | Telegram bot token for disruption notifications; empty = off |
-| `PODCAST_RADIO_TELEGRAM_CHAT_ID` | empty | Telegram chat ID for disruption notifications |
 | `PODCAST_RADIO_COOKIE_SECURE` | `false` | `true` behind HTTPS/reverse proxy |
 | `TZ` | host timezone | time zone for logs and dates |
 

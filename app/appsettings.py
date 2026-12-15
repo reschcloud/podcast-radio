@@ -18,6 +18,8 @@ DEFAULTS: dict[str, str] = {
     "refresh_minutes": "60",
     "download_limit_kbps": "0",
     "min_free_mb": "500",
+    "telegram_bot_token": "",
+    "telegram_chat_id": "",
 }
 
 

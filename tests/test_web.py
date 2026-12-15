@@ -330,6 +330,57 @@ def test_status_dot_for_recently_pruned_episodes(client, monkeypatch):
     assert "2 episodes removed due to low storage" in page.text
 
 
+def test_telegram_settings_route(client):
+    from app import appsettings
+    from app.db import SessionLocal
+
+    _login(client)
+    page = client.get("/admin/settings")
+    assert page.status_code == 200
+    assert 'name="telegram_bot_token"' in page.text
+    assert 'name="telegram_chat_id"' in page.text
+    token = _csrf(page.text)
+    saved = client.post(
+        "/admin/settings/telegram",
+        data={
+            "_csrf": token,
+            "telegram_bot_token": "123:abc",
+            "telegram_chat_id": "42",
+        },
+        follow_redirects=False,
+    )
+    assert saved.status_code == 303
+    with SessionLocal() as db:
+        assert appsettings.get_setting(db, "telegram_bot_token") == "123:abc"
+        assert appsettings.get_setting(db, "telegram_chat_id") == "42"
+
+    invalid = client.post(
+        "/admin/settings/telegram",
+        data={
+            "_csrf": _csrf(client.get("/admin/settings").text),
+            "telegram_bot_token": "only-token",
+            "telegram_chat_id": "",
+        },
+        follow_redirects=False,
+    )
+    assert invalid.status_code == 303
+    with SessionLocal() as db:
+        assert appsettings.get_setting(db, "telegram_chat_id") == "42"
+
+    cleared = client.post(
+        "/admin/settings/telegram",
+        data={
+            "_csrf": _csrf(client.get("/admin/settings").text),
+            "telegram_bot_token": "",
+            "telegram_chat_id": "",
+        },
+        follow_redirects=False,
+    )
+    assert cleared.status_code == 303
+    with SessionLocal() as db:
+        assert appsettings.get_setting(db, "telegram_bot_token") == ""
+
+
 def test_stream_settings_route(client):
     from app import appsettings
     from app.db import SessionLocal

@@ -521,6 +521,8 @@ def settings_page(request: Request, db: Session = Depends(get_db)):
         refresh_minutes=appsettings.get_int(db, "refresh_minutes", settings.refresh_minutes),
         download_limit_kbps=appsettings.get_int(db, "download_limit_kbps", 0),
         min_free_mb=appsettings.get_int(db, "min_free_mb", settings.min_free_mb),
+        telegram_bot_token=appsettings.get_setting(db, "telegram_bot_token", "") or "",
+        telegram_chat_id=appsettings.get_setting(db, "telegram_chat_id", "") or "",
         human_bytes=human_bytes,
     )
 
@@ -600,6 +602,32 @@ def settings_stream(
     appsettings.set_setting(db, "min_free_mb", str(min_free))
     db.commit()
     worker.wake()
+    flash(request, t("Settings saved."))
+    return redirect_to(request, "/admin/settings")
+
+
+@router.post("/settings/telegram")
+def settings_telegram(
+    request: Request,
+    telegram_bot_token: str = Form(""),
+    telegram_chat_id: str = Form(""),
+    csrf_token: str = Form("", alias="_csrf"),
+    db: Session = Depends(get_db),
+):
+    verify_csrf(request, {"_csrf": csrf_token})
+    token = telegram_bot_token.strip()
+    chat_id = telegram_chat_id.strip()
+    if (token and not chat_id) or (chat_id and not token):
+        flash(
+            request, t("Enter both a Telegram bot token and chat ID, or leave both empty."), "error"
+        )
+        return redirect_to(request, "/admin/settings")
+    if len(token) > 256 or len(chat_id) > 128:
+        flash(request, t("Telegram token or chat ID is too long."), "error")
+        return redirect_to(request, "/admin/settings")
+    appsettings.set_setting(db, "telegram_bot_token", token)
+    appsettings.set_setting(db, "telegram_chat_id", chat_id)
+    db.commit()
     flash(request, t("Settings saved."))
     return redirect_to(request, "/admin/settings")
 

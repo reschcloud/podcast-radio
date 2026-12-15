@@ -10,21 +10,15 @@ from urllib.parse import parse_qs
 import httpx
 
 from app import appsettings, feeds, notify
-from app.config import Settings
 from app.db import SessionLocal
 from app.models import Episode, Station
 
 
-def _settings(**overrides) -> Settings:
-    values = {
-        "secret_key": "a-very-long-secret-key-that-is-long-enough",
-        "admin_password": "password12345",
-        "telegram_bot_token": "123:test-token",
-        "telegram_chat_id": "42",
-        "allow_insecure_defaults": True,
-    }
-    values.update(overrides)
-    return Settings(**values)
+def _configure(token: str = "123:test-token", chat_id: str = "42") -> None:
+    with SessionLocal() as db:
+        appsettings.set_setting(db, "telegram_bot_token", token)
+        appsettings.set_setting(db, "telegram_chat_id", chat_id)
+        db.commit()
 
 
 def test_telegram_disabled_without_configuration(isolated):
@@ -32,18 +26,11 @@ def test_telegram_disabled_without_configuration(isolated):
         raise AssertionError("no HTTP request expected")
 
     with httpx.Client(transport=httpx.MockTransport(fail)) as client:
-        assert (
-            notify.notify_disruption(
-                "feed:1",
-                "message",
-                settings=_settings(telegram_bot_token="", telegram_chat_id=""),
-                client=client,
-            )
-            is False
-        )
+        assert notify.notify_disruption("feed:1", "message", client=client) is False
 
 
 def test_telegram_notification_and_cooldown(isolated):
+    _configure()
     requests: list[httpx.Request] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -51,9 +38,9 @@ def test_telegram_notification_and_cooldown(isolated):
         return httpx.Response(200, json={"ok": True})
 
     with httpx.Client(transport=httpx.MockTransport(handler)) as client:
-        assert notify.notify_disruption("feed:1", "first", settings=_settings(), client=client)
-        assert not notify.notify_disruption("feed:1", "second", settings=_settings(), client=client)
-        assert notify.notify_disruption("storage_low", "third", settings=_settings(), client=client)
+        assert notify.notify_disruption("feed:1", "first", client=client)
+        assert not notify.notify_disruption("feed:1", "second", client=client)
+        assert notify.notify_disruption("storage_low", "third", client=client)
         assert len(requests) == 2
         form = parse_qs(requests[0].content.decode())
         assert form["chat_id"] == ["42"]
@@ -66,7 +53,7 @@ def test_telegram_notification_and_cooldown(isolated):
             state["feed:1"] = (datetime.now(UTC) - timedelta(minutes=61)).isoformat()
             appsettings.set_setting(db, "notification_state", json.dumps(state))
             db.commit()
-        assert notify.notify_disruption("feed:1", "fourth", settings=_settings(), client=client)
+        assert notify.notify_disruption("feed:1", "fourth", client=client)
     assert len(requests) == 3
 
 

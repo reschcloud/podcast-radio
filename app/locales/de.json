@@ -149,5 +149,11 @@
   "{n} downloads pending": "{n} Downloads ausstehend",
   "Storage limit reached – new episodes cannot be downloaded.": "Speicherlimit erreicht – keine neuen Folgen können geladen werden.",
   "1 episode removed due to low storage": "1 Folge wegen Speicherknappheit verworfen",
-  "{n} episodes removed due to low storage": "{n} Folgen wegen Speicherknappheit verworfen"
+  "{n} episodes removed due to low storage": "{n} Folgen wegen Speicherknappheit verworfen",
+  "Telegram bot token": "Telegram Bot-Token",
+  "Telegram chat ID": "Telegram Chat-ID",
+  "Empty = disabled": "Leer = ausgeschaltet",
+  "Sends notifications on feed/download errors, storage problems and discarded episodes.": "Sendet Benachrichtigungen bei Feed-/Download-Fehlern, Speicherproblemen und verworfenen Folgen.",
+  "Enter both a Telegram bot token and chat ID, or leave both empty.": "Bitte Telegram Bot-Token und Chat-ID zusammen eingeben oder beide Felder leer lassen.",
+  "Telegram token or chat ID is too long.": "Telegram-Token oder Chat-ID ist zu lang."
 }

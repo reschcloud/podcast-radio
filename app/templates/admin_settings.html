@@ -81,6 +81,26 @@
   </section>
 
   <section class="card settings-section">
+    <form method="post" action="{{ root }}/admin/settings/telegram" class="form">
+      <input type="hidden" name="_csrf" value="{{ csrf }}">
+      <div class="runtime-grid">
+        <div class="field">
+          <label for="telegram_bot_token">{{ t("Telegram bot token") }}</label>
+          <input id="telegram_bot_token" name="telegram_bot_token" type="password" value="{{ telegram_bot_token }}" autocomplete="new-password" placeholder="{{ t('Empty = disabled') }}">
+        </div>
+        <div class="field">
+          <label for="telegram_chat_id">{{ t("Telegram chat ID") }}</label>
+          <input id="telegram_chat_id" name="telegram_chat_id" type="text" value="{{ telegram_chat_id }}" maxlength="128" placeholder="{{ t('Empty = disabled') }}">
+        </div>
+      </div>
+      <p class="hint">{{ t("Sends notifications on feed/download errors, storage problems and discarded episodes.") }}</p>
+      <div class="form-actions">
+        <button type="submit" class="btn">{{ t("Save") }}</button>
+      </div>
+    </form>
+  </section>
+
+  <section class="card settings-section">
     <p>{{ t("Installed version: {version}", version=app_version) }}</p>
     {% if latest_version %}
       <p>{{ t("Version {version} is available.", version=latest_version.version) }}
