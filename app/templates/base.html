@@ -9,7 +9,7 @@
   <link rel="stylesheet" href="{{ root }}/static/style.css">
   <link rel="icon" href="{{ root }}/static/favicon.svg" type="image/svg+xml">
 </head>
-<body>
+<body class="{% if path == '/' %}player-page{% endif %}">
   <a class="skip-link" href="#main">{{ t("Skip to content") }}</a>
   <header class="topbar">
     <a class="brand" href="{{ root }}/">{{ mdi("radio") }} <span>Podcast Radio</span></a>

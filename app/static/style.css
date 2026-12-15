@@ -134,6 +134,7 @@ main:focus { outline: none; }
   padding: 8px 20px;
   background: var(--bg);
 }
+.player-page .topbar { background: transparent; }
 .brand {
   display: inline-flex;
   align-items: center;
@@ -336,6 +337,9 @@ button:disabled, .btn:disabled {
     color-mix(in srgb, var(--accent) 25%, transparent) 50%,
     transparent 78%
   );
+  background-size: 150% 150%;
+  background-repeat: no-repeat;
+  background-position: 35% 40%;
   filter: blur(18px);
   opacity: 0;
   pointer-events: none;
@@ -343,15 +347,23 @@ button:disabled, .btn:disabled {
 }
 .station-wrap.active.is-playing::before {
   opacity: .36;
-  animation: station-halo 7s ease-in-out infinite;
+  animation:
+    station-halo-drift 7s ease-in-out infinite,
+    station-halo-breathe 4.5s ease-in-out infinite;
 }
 .station-wrap.active.is-buffering::before {
   opacity: 0;
-  animation: station-halo-build 4.5s ease-out forwards;
+  animation:
+    station-halo-drift 7s ease-in-out infinite,
+    station-halo-build 4.5s ease-out forwards;
 }
-@keyframes station-halo {
-  0%, 100% { opacity: .28; }
-  50% { opacity: .42; }
+@keyframes station-halo-drift {
+  0%, 100% { background-position: 30% 35%; }
+  50% { background-position: 70% 65%; }
+}
+@keyframes station-halo-breathe {
+  0%, 100% { opacity: .26; }
+  50% { opacity: .46; }
 }
 @keyframes station-halo-build {
   from { opacity: 0; }
