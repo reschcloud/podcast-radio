@@ -26,7 +26,7 @@ import httpx
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import __version__, appsettings
+from . import __version__, appsettings, notify
 from .config import Settings, get_settings
 from .db import SessionLocal
 from .models import Episode, Station, utcnow
@@ -354,6 +354,7 @@ def refresh_station(station_id: int, *, client: httpx.Client | None = None) -> i
         if station is None:
             raise FeedError("station does not exist")
         feed_url = station.feed_url
+        station_title = station.title
     try:
         feed = fetch_feed(feed_url, client=client)
     except Exception as exc:
@@ -363,6 +364,10 @@ def refresh_station(station_id: int, *, client: httpx.Client | None = None) -> i
                 station.last_refresh_at = utcnow()
                 station.last_error = str(exc)[:1000]
                 db.commit()
+        notify.notify_disruption(
+            f"feed:{station_id}",
+            f"Podcast Radio: feed refresh failed for {station_title}: {str(exc)[:250]}",
+        )
         raise
 
     added = 0
@@ -623,6 +628,20 @@ def download_episode(episode_id: int, *, client: httpx.Client | None = None) -> 
                 episode.status = "pending" if low_space else "failed"
                 episode.error = str(exc)[:1000]
                 db.commit()
+        if low_space:
+            info = storage_info(settings)
+            notify.notify_disruption(
+                "storage_low",
+                f"Podcast Radio: storage low while downloading {episode_title} "
+                f"({info.free_mb} MB / {info.free_percent:.1f}% free, "
+                f"reserve {info.min_free_mb} MB).",
+            )
+        else:
+            notify.notify_disruption(
+                f"download:{station_id}",
+                f"Podcast Radio: download failed for {station_title} – "
+                f"{episode_title}: {str(exc)[:200]}",
+            )
         return False
     finally:
         src.unlink(missing_ok=True)
@@ -681,6 +700,15 @@ def prune_oldest_for_space(settings: Settings | None = None) -> int:
             title,
             station_id,
         )
+    if removed:
+        with SessionLocal() as db:
+            appsettings.set_setting(db, "storage_pruned_at", utcnow().isoformat())
+            appsettings.set_setting(db, "storage_pruned_count", str(removed))
+            db.commit()
+        notify.notify_disruption(
+            "storage_pruned",
+            f"Podcast Radio: low storage, removed {removed} oldest episode(s) to free space.",
+        )
     return removed
 
 
@@ -722,6 +750,12 @@ def process_pending(settings: Settings | None = None, limit: int = 3) -> int:
                     info.free_percent,
                     info.min_free_mb,
                     MIN_FREE_PERCENT,
+                )
+                notify.notify_disruption(
+                    "storage_low",
+                    f"Podcast Radio: storage low ({info.free_mb} MB / "
+                    f"{info.free_percent:.1f}% free, reserve {info.min_free_mb} MB); "
+                    "downloads paused.",
                 )
                 break
         download_episode(int(episode_id))

@@ -1,0 +1,127 @@
+# SPDX-FileCopyrightText: 2026 Michael Resch
+# SPDX-License-Identifier: EUPL-1.2
+
+"""Telegram notifications for disruptions (feed/download failures, storage full).
+
+Configured in .env with PODCAST_RADIO_TELEGRAM_BOT_TOKEN and
+PODCAST_RADIO_TELEGRAM_CHAT_ID; empty values disable notifications. Repeated disruptions
+with the same key are throttled (default 60 minutes) via a small JSON state in settings.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import threading
+from datetime import UTC, datetime, timedelta
+
+import httpx
+
+from . import __version__, appsettings
+from .config import Settings, get_settings
+from .db import SessionLocal
+
+log = logging.getLogger(__name__)
+
+SETTING_STATE = "notification_state"
+DEFAULT_COOLDOWN_MINUTES = 60
+_lock = threading.Lock()
+
+
+def is_configured(settings: Settings | None = None) -> bool:
+    settings = settings or get_settings()
+    return bool(settings.telegram_bot_token.strip() and settings.telegram_chat_id.strip())
+
+
+def send_telegram(
+    message: str,
+    *,
+    settings: Settings | None = None,
+    client: httpx.Client | None = None,
+    timeout: float = 10.0,
+) -> bool:
+    settings = settings or get_settings()
+    token = settings.telegram_bot_token.strip()
+    chat_id = settings.telegram_chat_id.strip()
+    if not token or not chat_id:
+        return False
+    url = f"https://api.telegram.org/bot{token}/sendMessage"
+    payload = {
+        "chat_id": chat_id,
+        "text": message[:4000],
+        "disable_web_page_preview": "true",
+    }
+    owns_client = client is None
+    if client is None:
+        client = httpx.Client(timeout=timeout, follow_redirects=False)
+    try:
+        response = client.post(
+            url,
+            data=payload,
+            headers={"User-Agent": f"podcast-radio/{__version__}"},
+            timeout=timeout,
+        )
+        response.raise_for_status()
+        data = response.json()
+        if isinstance(data, dict) and data.get("ok") is True:
+            return True
+        log.warning("telegram notification failed: response was not ok")
+        return False
+    except (httpx.HTTPError, ValueError) as exc:
+        log.warning("telegram notification failed: %s", type(exc).__name__)
+        return False
+    finally:
+        if owns_client:
+            client.close()
+
+
+def _load_state(db) -> dict[str, str]:
+    raw = appsettings.get_setting(db, SETTING_STATE) or "{}"
+    try:
+        parsed = json.loads(raw)
+    except (ValueError, TypeError):
+        return {}
+    if not isinstance(parsed, dict):
+        return {}
+    return {str(key): str(value) for key, value in parsed.items()}
+
+
+def _recently_sent(state: dict[str, str], key: str, now: datetime, cooldown: timedelta) -> bool:
+    raw = state.get(key)
+    if not raw:
+        return False
+    try:
+        sent = datetime.fromisoformat(raw)
+    except ValueError:
+        return False
+    if sent.tzinfo is None:
+        sent = sent.replace(tzinfo=UTC)
+    return now - sent < cooldown
+
+
+def notify_disruption(
+    key: str,
+    message: str,
+    *,
+    settings: Settings | None = None,
+    client: httpx.Client | None = None,
+    cooldown_minutes: int = DEFAULT_COOLDOWN_MINUTES,
+) -> bool:
+    """Send a Telegram message unless the same key was sent within the cooldown."""
+    settings = settings or get_settings()
+    if not is_configured(settings):
+        return False
+    now = datetime.now(UTC)
+    with _lock:
+        with SessionLocal() as db:
+            state = _load_state(db)
+            if _recently_sent(state, key, now, timedelta(minutes=cooldown_minutes)):
+                return False
+        if not send_telegram(message, settings=settings, client=client):
+            return False
+        with SessionLocal() as db:
+            state = _load_state(db)
+            state[key] = now.isoformat()
+            appsettings.set_setting(db, SETTING_STATE, json.dumps(state))
+            db.commit()
+        return True

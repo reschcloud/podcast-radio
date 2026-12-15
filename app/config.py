@@ -42,6 +42,8 @@ class Settings(BaseSettings):
     min_free_mb: int = 500
     podcast_search: bool = True
     search_country: str = "AT"
+    telegram_bot_token: str = ""
+    telegram_chat_id: str = ""
     feed_timeout_seconds: int = 30
     download_timeout_seconds: int = 120
     worker_interval_seconds: int = 15

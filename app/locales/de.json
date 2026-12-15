@@ -144,5 +144,10 @@
   "Storage reserve (MB)": "Speicherreserve (MB)",
   "Enter valid numbers for the stream settings.": "Bitte gültige Zahlen für die Stream-Einstellungen eingeben.",
   "Bitrate and channels are configured in .env.": "Bitrate und Kanäle werden in der .env eingestellt.",
-  "{n} episodes": "{n} Folgen"
+  "{n} episodes": "{n} Folgen",
+  "1 download pending": "1 Download ausstehend",
+  "{n} downloads pending": "{n} Downloads ausstehend",
+  "Storage limit reached – new episodes cannot be downloaded.": "Speicherlimit erreicht – keine neuen Folgen können geladen werden.",
+  "1 episode removed due to low storage": "1 Folge wegen Speicherknappheit verworfen",
+  "{n} episodes removed due to low storage": "{n} Folgen wegen Speicherknappheit verworfen"
 }

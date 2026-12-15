@@ -75,8 +75,11 @@ docker compose run --rm app pytest
 - `app/podcastsearch.py` – server-side podcast search via the public Apple Podcasts (iTunes
   Search API); returns title/author/feed URL/episode count, no artwork; switchable with
   `PODCAST_RADIO_PODCAST_SEARCH=false`.
-- `app/updatecheck.py` – daily GitHub release check; `app/security.py` – session key
-  derivation and password fingerprint; GUI credentials come from `.env` (ADR 0011).
+- `app/updatecheck.py` – daily GitHub release check; `app/notify.py` – Telegram
+  notifications for disruptions (env `PODCAST_RADIO_TELEGRAM_BOT_TOKEN`/`_CHAT_ID`, empty
+  = off) with a 60-minute per-key cooldown stored in `notification_state`;
+  `app/security.py` – session key derivation and password fingerprint; GUI credentials come
+  from `.env` (ADR 0011).
 - `app/seed.py` – seeds the two disabled example stations (Photography Matters, Audiodump)
   once into an empty station table (`example_stations_seeded` setting), called from lifespan;
   tests create stations directly, so the seed only runs in real app startup (`client`
@@ -158,6 +161,12 @@ docker compose run --rm app pytest
   media and pre-migration backups. `setup.sh update` archives all of `data/`.
 - **Never commit `.env`, secrets, `data/`, `backups/` or real personal data.** The repo is
   public: no absolute or personal paths, user or server names in tracked files.
+- **Status dots in the top bar** (`app/web/common.py:_status_indicators`): orange if
+  pending/downloading episodes exist or an update is available; red if storage is low and
+  downloads are blocked (global prune off or no eligible episode to prune). The tooltip
+  lists the active reasons.
+- **Telegram notifications** never log the bot token (`httpx`/`httpcore` loggers are set to
+  WARNING in lifespan); `notify_disruption` throttles repeated keys via `notification_state`.
 - **Update check** follows STANDARD.md section 4: at most once a day, no request in a `dev`
   build, `User-Agent: podcast-radio/<version>`, silent on errors, off via
   `PODCAST_RADIO_UPDATE_CHECK=false` or the Settings switch.

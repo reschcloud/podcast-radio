@@ -39,6 +39,9 @@ async def lifespan(app: FastAPI):
         level=getattr(logging, settings.log_level.upper(), logging.INFO),
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     )
+    # Never log request URLs: the Telegram bot token is part of its API URL.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    logging.getLogger("httpcore").setLevel(logging.WARNING)
     reasons = settings.insecure_reasons
     if reasons:
         message = "insecure configuration: " + "; ".join(reasons)

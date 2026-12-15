@@ -250,6 +250,86 @@ def test_feed_url_test_endpoint(client, monkeypatch):
     assert no_csrf.status_code == 403
 
 
+def test_status_dots_for_pending_and_storage_limit(client, monkeypatch):
+    from app import feeds
+    from app.db import SessionLocal
+    from app.models import Episode, Station
+
+    with SessionLocal() as db:
+        station = Station(
+            slug="pending-station",
+            title="Pending",
+            feed_url="https://example.org/feed.xml",
+            enabled=True,
+        )
+        db.add(station)
+        db.flush()
+        db.add(
+            Episode(
+                station_id=station.id,
+                guid="pending-1",
+                title="Pending episode",
+                source_url="https://example.org/1.mp3",
+                status="pending",
+            )
+        )
+        db.commit()
+    page = client.get("/")
+    assert "status-dots" in page.text
+    assert "status-dot orange" in page.text
+    assert "1 download pending" in page.text
+    assert "status-dot red" not in page.text
+
+    monkeypatch.setattr(
+        feeds,
+        "storage_info",
+        lambda settings=None: feeds.StorageInfo(
+            total_bytes=1000,
+            used_bytes=900,
+            free_bytes=100,
+            free_mb=0,
+            free_percent=10.0,
+            min_free_mb=500,
+            low=True,
+        ),
+    )
+    page = client.get("/")
+    assert "status-dot red" in page.text
+    assert "Storage limit reached" in page.text
+
+
+def test_status_dot_for_update_notice(client, monkeypatch):
+    from app import updatecheck
+
+    monkeypatch.setattr(
+        updatecheck,
+        "notice",
+        lambda: updatecheck.Notice(
+            version="9.9.9",
+            url="https://example.org/releases",
+            command="./setup.sh update",
+        ),
+    )
+    page = client.get("/")
+    assert "status-dot orange" in page.text
+    assert "Version 9.9.9 is available." in page.text
+
+
+def test_status_dot_for_recently_pruned_episodes(client, monkeypatch):
+    from datetime import UTC, datetime
+
+    from app import appsettings
+    from app.db import SessionLocal
+
+    with SessionLocal() as db:
+        appsettings.set_setting(db, "storage_pruned_at", datetime.now(UTC).isoformat())
+        appsettings.set_setting(db, "storage_pruned_count", "2")
+        db.commit()
+    page = client.get("/")
+    assert "status-dot orange" in page.text
+    assert "2 episodes removed due to low storage" in page.text
+
+
 def test_stream_settings_route(client):
     from app import appsettings
     from app.db import SessionLocal

@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 import secrets
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -97,6 +97,85 @@ templates.env.globals["update_command"] = updatecheck.UPDATE_COMMAND
 templates.env.globals["repository_url"] = updatecheck.REPOSITORY_URL
 
 
+def _status_indicators() -> dict:
+    from sqlalchemy import func, select
+
+    from .. import appsettings, feeds
+    from ..db import SessionLocal
+    from ..models import Episode, Station
+
+    with SessionLocal() as db:
+        pending = int(
+            db.scalar(
+                select(func.count())
+                .select_from(Episode)
+                .join(Station, Station.id == Episode.station_id)
+                .where(
+                    Episode.status.in_(("pending", "downloading")),
+                    Station.enabled.is_(True),
+                    Station.is_mix.is_(False),
+                )
+            )
+            or 0
+        )
+        prune_enabled = appsettings.get_bool(db, "prune_on_low_storage", True)
+        pruned_recent = False
+        pruned_count = 0
+        pruned_at_raw = appsettings.get_setting(db, "storage_pruned_at") or ""
+        if pruned_at_raw:
+            try:
+                pruned_at = datetime.fromisoformat(pruned_at_raw)
+                if pruned_at.tzinfo is None:
+                    pruned_at = pruned_at.replace(tzinfo=UTC)
+                if datetime.now(UTC) - pruned_at <= timedelta(hours=24):
+                    pruned_recent = True
+                    pruned_count = max(
+                        1, int(appsettings.get_setting(db, "storage_pruned_count", "1") or "1")
+                    )
+            except ValueError:
+                pass
+    info = feeds.storage_info()
+    storage_blocked = False
+    if info.low:
+        if prune_enabled:
+            with SessionLocal() as db:
+                eligible = db.scalar(
+                    select(Episode.id)
+                    .join(Station, Station.id == Episode.station_id)
+                    .where(
+                        Episode.status == "ready",
+                        Episode.filename.is_not(None),
+                        Station.is_mix.is_(False),
+                        Station.prune_on_low_storage.is_(True),
+                    )
+                    .limit(1)
+                )
+            storage_blocked = eligible is None
+        else:
+            storage_blocked = True
+    notice = updatecheck.notice()
+    parts: list[str] = []
+    if storage_blocked:
+        parts.append(t("Storage limit reached – new episodes cannot be downloaded."))
+    if pending:
+        parts.append(
+            t("1 download pending") if pending == 1 else t("{n} downloads pending", n=pending)
+        )
+    if pruned_recent:
+        parts.append(
+            t("1 episode removed due to low storage")
+            if pruned_count == 1
+            else t("{n} episodes removed due to low storage", n=pruned_count)
+        )
+    if notice is not None:
+        parts.append(t("Version {version} is available.", version=notice.version))
+    return {
+        "orange": pending > 0 or notice is not None or pruned_recent,
+        "red": storage_blocked,
+        "tooltip": " · ".join(parts),
+    }
+
+
 def ensure_csrf(request: Request) -> str:
     token = request.session.get("csrf")
     if not token:
@@ -168,6 +247,7 @@ def render(request: Request, name: str, *, status_code: int = 200, **context) ->
     preference = request.cookies.get(i18n.COOKIE, "auto")
     context.setdefault("language_pref", preference if preference in i18n.LANGUAGES else "auto")
     context.setdefault("podcast_search_enabled", get_settings().podcast_search)
+    context.setdefault("status", _status_indicators())
     return templates.TemplateResponse(
         request=request, name=name, context=context, status_code=status_code
     )
