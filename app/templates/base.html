@@ -21,7 +21,6 @@
       {% endif %}
     </nav>
     <div class="topbar-right">
-      <button type="button" class="icon-btn" id="open-settings" aria-label="{{ t('Appearance and language') }}" title="{{ t('Appearance and language') }}">{{ mdi("settings") }}</button>
       {% if user %}
         <form method="post" action="{{ root }}/logout" class="inline-form">
           <input type="hidden" name="_csrf" value="{{ csrf }}">
@@ -60,27 +59,6 @@
       <a href="{{ repository_url }}" target="_blank" rel="noopener">GitHub</a>
     </span>
   </footer>
-
-  <dialog id="settings-dialog" class="sheet" aria-labelledby="settings-dialog-title">
-    <div class="sheet-head">
-      <h2 id="settings-dialog-title">{{ t("Appearance and language") }}</h2>
-      <button type="button" class="icon-btn" id="close-settings" aria-label="{{ t('Close') }}" title="{{ t('Close') }}">{{ mdi("close") }}</button>
-    </div>
-    <fieldset class="choice-group">
-      <legend>{{ t("Theme") }}</legend>
-      <label class="choice"><input type="radio" name="theme" value="auto"> {{ mdi("theme-auto") }} {{ t("Auto") }}</label>
-      <label class="choice"><input type="radio" name="theme" value="light"> {{ mdi("theme-light") }} {{ t("Light") }}</label>
-      <label class="choice"><input type="radio" name="theme" value="dark"> {{ mdi("theme-dark") }} {{ t("Dark") }}</label>
-    </fieldset>
-    <div class="field">
-      <label for="language-select">{{ t("Language") }}</label>
-      <select id="language-select">
-        {% for code, label in languages.items() %}
-          <option value="{{ code }}" {% if code == lang %}selected{% endif %}>{{ label }}</option>
-        {% endfor %}
-      </select>
-    </div>
-  </dialog>
 
   <script type="application/json" id="i18n-data">{{ js_messages()|tojson }}</script>
   <script src="{{ root }}/static/app.js"></script>

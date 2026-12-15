@@ -74,6 +74,14 @@
       <label class="choice"><input type="radio" name="settings_theme" value="dark" data-theme-choice> {{ mdi("theme-dark") }} {{ t("Dark") }}</label>
     </fieldset>
     <p class="hint">{{ t("The theme choice is saved in this browser.") }}</p>
+    <div class="field">
+      <label for="language-select">{{ t("Language") }}</label>
+      <select id="language-select">
+        {% for code, label in languages.items() %}
+          <option value="{{ code }}" {% if code == lang %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </div>
   </section>
 
   <section class="card settings-section">

@@ -418,24 +418,8 @@ input[aria-invalid="true"] { outline: 2px solid var(--err); }
 .info-grid dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 progress { width: 100%; max-width: 320px; height: 8px; accent-color: var(--accent); display: block; margin-top: 6px; }
 
-/* ---------------------------------------------------------------- Settings sheet */
+/* ---------------------------------------------------------------- Choices */
 
-.sheet {
-  width: min(92vw, 420px);
-  padding: 18px;
-  border: 0;
-  border-radius: var(--radius);
-  background: var(--surface);
-  color: var(--text);
-}
-.sheet::backdrop { background: rgba(0, 0, 0, .5); }
-.sheet-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  margin-bottom: 14px;
-}
 .choice-group {
   display: grid;
   gap: 4px;

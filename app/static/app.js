@@ -16,13 +16,8 @@
     return Object.prototype.hasOwnProperty.call(messages, key) ? messages[key] : key;
   }
 
-  // ------------------------------------------------------------ settings sheet
-  var dialog = document.getElementById("settings-dialog");
-  var openButton = document.getElementById("open-settings");
-  var closeButton = document.getElementById("close-settings");
-  var themeInputs = document.querySelectorAll(
-    'input[name="theme"], input[data-theme-choice]'
-  );
+  // ------------------------------------------------------------ appearance
+  var themeInputs = document.querySelectorAll("input[data-theme-choice]");
   var languageSelect = document.getElementById("language-select");
   var THEME_KEY = "podcast-radio.theme";
   var LANGUAGE_COOKIE = "podcast-radio.lang";
@@ -42,22 +37,6 @@
     });
   }
 
-  if (openButton && dialog && typeof dialog.showModal === "function") {
-    openButton.addEventListener("click", function () {
-      markThemeInputs();
-      dialog.showModal();
-    });
-  }
-  if (closeButton && dialog) {
-    closeButton.addEventListener("click", function () {
-      dialog.close();
-    });
-  }
-  if (dialog) {
-    dialog.addEventListener("click", function (event) {
-      if (event.target === dialog) dialog.close();
-    });
-  }
   themeInputs.forEach(function (input) {
     input.addEventListener("change", function () {
       if (!input.checked) return;

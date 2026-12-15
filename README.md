@@ -47,8 +47,8 @@ something goes wrong, `./setup.sh rollback` returns to the previous version and 
 - **Manage in the browser:** enable/disable, edit, refresh, retry failed downloads or delete
   stations; test a feed URL while adding or editing a station; see episode status, sizes,
   durations and last feed errors.
-- **Appearance in Settings:** auto/light/dark theme switch directly on the Settings page
-  (and in the theme sheet).
+- **Appearance in Settings:** the single settings menu (**Settings** in the top bar after
+  sign-in) contains the auto/light/dark theme choice and the language selector.
 - **Resilient live playback:** episodes are normalized to one constant-bitrate MP3 format
   (default 96 kbps mono, configurable), the server sends a 30 s prebuffer burst at connect
   and then stays in real time; the browser keeps the buffer and automatically reconnects at
