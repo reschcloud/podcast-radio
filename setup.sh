@@ -50,6 +50,50 @@ host_timezone() {
   [ -n "$tz" ] || tz=$(readlink /etc/localtime 2>/dev/null | sed -n 's|.*/zoneinfo/||p') || tz=""
   printf '%s' "${tz:-Europe/Vienna}"
 }
+valid_admin_password() {
+  case "$1" in ""|admin|change-me) return 1 ;; esac
+  [ "${#1}" -ge 12 ]
+}
+
+prompt_admin_password() {  # prompt_admin_password "prompt"; returns 1 when empty (generate/keep)
+  while :; do
+    printf '%s' "$1" >/dev/tty
+    stty -echo </dev/tty 2>/dev/null || true
+    read -r pw </dev/tty || pw=""
+    stty echo </dev/tty 2>/dev/null || true
+    printf '\n' >/dev/tty
+    [ -n "$pw" ] || return 1
+    if [ "${#pw}" -ge 12 ] && printf '%s' "$pw" | grep -Eq '^[A-Za-z0-9._-]+$'; then
+      env_set "${PREFIX}_ADMIN_PASSWORD" "$pw"
+      return 0
+    fi
+    warn "The password is too short or has invalid characters: use at least 12 characters (letters, digits, . _ -)."
+  done
+}
+
+ensure_valid_admin_password() {
+  pw=$(env_get "${PREFIX}_ADMIN_PASSWORD")
+  if valid_admin_password "$pw"; then return 0; fi
+  if [ -n "$pw" ]; then
+    if [ "${#pw}" -lt 12 ] && [ "$pw" != admin ] && [ "$pw" != change-me ]; then
+      warn "The GUI password in .env is too short (${#pw} characters, at least 12 are required)."
+    else
+      warn "The GUI password in .env is empty or a default/placeholder value."
+    fi
+  else
+    warn "No GUI password is set in .env."
+  fi
+  if [ -n "$TTY" ]; then
+    info "Please choose a GUI password now."
+    if prompt_admin_password "New password for the GUI (at least 12 characters: letters, digits, . _ -; empty = generate one): "; then
+      ADMIN_PASSWORD_CHOSEN=1
+      return 0
+    fi
+  fi
+  env_set "${PREFIX}_ADMIN_PASSWORD" "$(LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom | head -c 20)"
+  info "Generated a new random GUI password in .env."
+}
+
 hook_configure_env() {       # install, after .env was created: ask for settings, more secrets
   env_set TZ "$(ask "Time zone (logs, dates) [$(host_timezone)]:" "$(host_timezone)")"
   current_user=$(env_get "${PREFIX}_ADMIN_USER")
@@ -57,21 +101,17 @@ hook_configure_env() {       # install, after .env was created: ask for settings
   env_set "${PREFIX}_ADMIN_USER" \
     "$(ask "Username for the GUI [$current_user]:" "$current_user")"
   if [ -n "$TTY" ]; then
-    while :; do
-      printf 'Password for the GUI (at least 12 characters: letters, digits, . _ -; empty = keep generated one): ' >/dev/tty
-      stty -echo </dev/tty 2>/dev/null || true
-      read -r pw </dev/tty || pw=""
-      stty echo </dev/tty 2>/dev/null || true
-      printf '\n' >/dev/tty
-      [ -n "$pw" ] || break
-      if [ "${#pw}" -ge 12 ] && printf '%s' "$pw" | grep -Eq '^[A-Za-z0-9._-]+$'; then
-        env_set "${PREFIX}_ADMIN_PASSWORD" "$pw"; ADMIN_PASSWORD_CHOSEN=1; break
-      fi
-      warn "At least 12 characters, only letters, digits, dot, underscore and minus."
-    done
+    if prompt_admin_password "Password for the GUI (at least 12 characters: letters, digits, . _ -; empty = keep generated one): "; then
+      ADMIN_PASSWORD_CHOSEN=1
+    fi
   fi
   [ -n "$(env_get "${PREFIX}_ADMIN_PASSWORD")" ] || \
     env_set "${PREFIX}_ADMIN_PASSWORD" "$(LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom | head -c 20)"
+}
+hook_validate_env() {        # install/update/rollback: repair .env before starting the app
+  user=$(env_get "${PREFIX}_ADMIN_USER")
+  [ -n "$user" ] || env_set "${PREFIX}_ADMIN_USER" "admin"
+  ensure_valid_admin_password
 }
 hook_before_first_start() {  # install, right before the first start
   :
@@ -87,7 +127,8 @@ hook_after_install() {       # install, after the first healthy start: e.g. crea
   info "To change it: edit ${PREFIX}_ADMIN_USER and ${PREFIX}_ADMIN_PASSWORD in .env, then: $COMPOSE up -d (this signs everyone out)"
 }
 hook_after_update() {        # update, after the app is healthy again
-  info "GUI login: $(env_get "${PREFIX}_ADMIN_USER") / $(env_get "${PREFIX}_ADMIN_PASSWORD") (plain text in .env)"
+  printf '\n  GUI login (plain text in .env):\n    Username: %s\n    Password: %s\n\n' \
+    "$(env_get "${PREFIX}_ADMIN_USER")" "$(env_get "${PREFIX}_ADMIN_PASSWORD")"
 }
 app_url() {                  # address shown to the user
   port=$(env_get "${PREFIX}_PORT"); port="${port:-$DEFAULT_PORT}"
@@ -467,6 +508,7 @@ cmd_install() {
   fill_secrets
   env_set "$VERSION_KEY" "$version"
   hook_configure_env
+  hook_validate_env
   for d in $DATA_DIRS; do mkdir -p "$d"; done
   mkdir -p backups
   if [ -n "$NO_START" ]; then
@@ -514,6 +556,7 @@ cmd_update() {
   mv .env.example.new .env.example
   merge_env_example
   env_set "$VERSION_KEY" "$target"
+  hook_validate_env
   if ! $COMPOSE config -q; then
     mv .env.before-update .env; mv compose.yaml.before-update compose.yaml
     $COMPOSE up -d >/dev/null 2>&1 || true
@@ -559,6 +602,7 @@ cmd_rollback() {
   backup_restore "$archive" || die "Could not restore $archive – the backup of the current state is in backups/."
   mv "$archive" "$archive.rolled-back"
   rm -f .env.before-update compose.yaml.before-update
+  hook_validate_env
   $COMPOSE pull "$SERVICE"
   $COMPOSE up -d --remove-orphans
   wait_healthy || die "$APP_NAME $previous is not healthy either. Logs: $COMPOSE logs $SERVICE"
