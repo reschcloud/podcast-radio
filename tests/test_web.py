@@ -99,8 +99,8 @@ def test_login_and_station_management(client):
     assert "First episode" in detail.text
     assert "My Podcast" in detail.text
 
-    # Editing works.
-    edit_page = client.get(f"/admin/stations/{station_id}/edit")
+    # Editing works on the combined detail/edit page.
+    edit_page = client.get(location)
     edit_token = _csrf(edit_page.text)
     edit = client.post(
         f"/admin/stations/{station_id}/edit",

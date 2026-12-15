@@ -92,6 +92,41 @@ def _validate_station_form(
     return errors, title, feed_url, slug
 
 
+def _station_detail_render(
+    request: Request,
+    db: Session,
+    station: Station,
+    *,
+    form: dict | None = None,
+    errors: dict[str, str] | None = None,
+    status_code: int = 200,
+):
+    episodes = db.scalars(
+        select(Episode)
+        .where(Episode.station_id == station.id)
+        .order_by(Episode.published_at.desc().nulls_last(), Episode.id.desc())
+    ).all()
+    if form is None:
+        form = {
+            "title": station.title,
+            "feed_url": station.feed_url,
+            "slug": station.slug,
+            "enabled": station.enabled,
+            "prune_on_low_storage": station.prune_on_low_storage,
+        }
+    return render(
+        request,
+        "station_detail.html",
+        title=station.title,
+        station=_station_dict(station),
+        episodes=episodes,
+        form=form,
+        errors=errors or {},
+        prune_enabled=appsettings.get_bool(db, "prune_on_low_storage", True),
+        status_code=status_code,
+    )
+
+
 @router.get("", response_class=HTMLResponse)
 def station_list(request: Request, db: Session = Depends(get_db)):
     stations = db.scalars(
@@ -193,21 +228,7 @@ def station_edit_page(station_id: int, request: Request, db: Session = Depends(g
             message=t("The page or the item does not exist."),
             status_code=404,
         )
-    return render(
-        request,
-        "station_form.html",
-        title=t("Edit station"),
-        form={
-            "title": station.title,
-            "feed_url": station.feed_url,
-            "slug": station.slug,
-            "enabled": station.enabled,
-            "prune_on_low_storage": station.prune_on_low_storage,
-        },
-        errors={},
-        station_id=station.id,
-        prune_enabled=appsettings.get_bool(db, "prune_on_low_storage", True),
-    )
+    return redirect_to(request, f"/admin/stations/{station.id}")
 
 
 @router.post("/stations/search")
@@ -334,10 +355,10 @@ def station_edit(
         db, title=title, feed_url=feed_url, slug=slug, exclude_id=station_id
     )
     if errors:
-        return render(
+        return _station_detail_render(
             request,
-            "station_form.html",
-            title=t("Edit station"),
+            db,
+            station,
             form={
                 "title": title,
                 "feed_url": feed_url,
@@ -346,8 +367,6 @@ def station_edit(
                 "prune_on_low_storage": prune_value,
             },
             errors=errors,
-            station_id=station.id,
-            prune_enabled=prune_enabled,
             status_code=400,
         )
     feed_changed = station.feed_url != feed_url
@@ -378,18 +397,7 @@ def station_detail(station_id: int, request: Request, db: Session = Depends(get_
             message=t("The page or the item does not exist."),
             status_code=404,
         )
-    episodes = db.scalars(
-        select(Episode)
-        .where(Episode.station_id == station_id)
-        .order_by(Episode.published_at.desc().nulls_last(), Episode.id.desc())
-    ).all()
-    return render(
-        request,
-        "station_detail.html",
-        title=station.title,
-        station=_station_dict(station),
-        episodes=episodes,
-    )
+    return _station_detail_render(request, db, station)
 
 
 @router.post("/stations/{station_id}/refresh")

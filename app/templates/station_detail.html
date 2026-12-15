@@ -15,9 +15,56 @@
     <a class="btn-ghost" href="{{ root }}/admin">{{ mdi("arrow-left") }} <span>{{ t("Stations") }}</span></a>
   </div>
 
+  {% if errors %}
+    <div class="flash flash-error" role="alert">{{ t("Please check the marked fields.") }}</div>
+  {% endif %}
+
   <section class="card">
-    <dl class="info-grid">
-      <dt>{{ t("Feed URL") }}</dt><dd><code>{{ station.feed_url }}</code></dd>
+    <form method="post" action="{{ root }}/admin/stations/{{ station.id }}/edit" class="form">
+      <input type="hidden" name="_csrf" value="{{ csrf }}">
+      <div class="field">
+        <label for="title">{{ t("Title") }}</label>
+        <input id="title" name="title" type="text" value="{{ form.title }}" maxlength="200" required
+               {% if errors.title %}aria-invalid="true" aria-describedby="err-title"{% endif %}>
+        {% if errors.title %}<p class="field-error" id="err-title">{{ errors.title }}</p>{% endif %}
+      </div>
+      <div class="field">
+        <label for="feed_url">{{ t("Feed URL") }}</label>
+        <div class="input-row">
+          <input id="feed_url" name="feed_url" type="url" value="{{ form.feed_url }}" maxlength="2000" required
+                 {% if errors.feed_url %}aria-invalid="true" aria-describedby="err-feed"{% endif %}>
+          <button type="button" class="btn-ghost" id="test-feed-url"
+                  data-test-url="{{ root }}/admin/stations/test-url">{{ mdi("refresh") }} {{ t("Test URL") }}</button>
+        </div>
+        {% if errors.feed_url %}<p class="field-error" id="err-feed">{{ errors.feed_url }}</p>{% endif %}
+        <p class="hint test-result" id="feed-url-result" role="status" aria-live="polite" hidden></p>
+      </div>
+      <div class="field">
+        <label for="slug">{{ t("Slug (URL name)") }}</label>
+        <input id="slug" name="slug" type="text" value="{{ form.slug }}" maxlength="60"
+               pattern="[a-z0-9]+(?:-[a-z0-9]+)*"
+               {% if errors.slug %}aria-invalid="true" aria-describedby="err-slug"{% endif %}>
+        {% if errors.slug %}<p class="field-error" id="err-slug">{{ errors.slug }}</p>{% endif %}
+        <p class="hint">{{ t("The station is streamed at /stream/<slug>.mp3.") }}</p>
+      </div>
+      <label class="switch">
+        <input type="checkbox" name="enabled" value="1" {% if form.enabled %}checked{% endif %}>
+        <span class="switch-track" aria-hidden="true"></span>
+        <span>{{ t("Enabled") }}</span>
+      </label>
+      {% if prune_enabled %}
+        <label class="switch">
+          <input type="checkbox" name="prune_on_low_storage" value="1" {% if form.prune_on_low_storage %}checked{% endif %}>
+          <span class="switch-track" aria-hidden="true"></span>
+          <span>{{ t("Discard this station's oldest episodes when storage is low") }}</span>
+        </label>
+      {% endif %}
+      <div class="form-actions">
+        <button type="submit" class="btn">{{ t("Save") }}</button>
+      </div>
+    </form>
+
+    <dl class="info-grid settings-info detail-info">
       <dt>{{ t("Stream URL") }}</dt><dd><code>{{ root }}/stream/{{ station.slug }}.mp3</code></dd>
       <dt>{{ t("Episodes") }}</dt>
       <dd>{{ t("{ready} ready", ready=station.ready) }} · {{ t("{pending} pending", pending=station.pending) }} · {{ t("{failed} failed", failed=station.failed) }}</dd>
@@ -37,7 +84,6 @@
           <button type="submit" class="btn-ghost">{{ mdi("refresh") }} {{ t("Retry failed downloads") }}</button>
         </form>
       {% endif %}
-      <a class="btn-ghost" href="{{ root }}/admin/stations/{{ station.id }}/edit">{{ mdi("edit") }} {{ t("Edit") }}</a>
       <form method="post" action="{{ root }}/admin/stations/{{ station.id }}/delete" class="inline-form">
         <input type="hidden" name="_csrf" value="{{ csrf }}">
         <button type="submit" class="btn-danger">{{ mdi("delete") }} {{ t("Delete") }}</button>

@@ -552,6 +552,7 @@ input[aria-invalid="true"] { outline: 2px solid var(--err); }
 }
 .settings-info { margin: 0; }
 .settings-hint { margin-top: 12px; }
+.detail-info { margin-top: 18px; }
 .settings-section > .field { margin-top: 14px; }
 .info-grid dt { color: var(--muted); }
 .info-grid dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
