@@ -215,7 +215,7 @@ button:disabled, .btn:disabled {
   width: 100%;
   max-width: 1100px;
   margin: 0 auto;
-  padding: 8px 20px 40px;
+  padding: 24px 20px 40px;
 }
 .page-title { margin-bottom: 4px; }
 .lead { color: var(--muted); margin-bottom: 18px; }
@@ -557,7 +557,6 @@ input[aria-invalid="true"] { outline: 2px solid var(--err); }
   gap: 8px 16px;
   margin: 0 0 12px;
 }
-.settings-section { margin-bottom: 22px; }
 .settings-info { margin: 20px 0 0; }
 .settings-hint { margin-top: 12px; }
 .detail-info { margin-top: 18px; }
@@ -571,7 +570,7 @@ progress { width: 100%; max-width: 320px; height: 8px; accent-color: var(--accen
 .appearance-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 24px;
+  gap: 18px;
 }
 .settings-section .appearance-grid + .hint { margin-top: 10px; }
 .segmented {
@@ -581,7 +580,7 @@ progress { width: 100%; max-width: 320px; height: 8px; accent-color: var(--accen
   border: 0;
 }
 .segmented legend {
-  margin-bottom: 10px;
+  margin-bottom: 8px;
   padding: 0;
   font-weight: var(--fw);
 }
@@ -637,7 +636,7 @@ progress { width: 100%; max-width: 320px; height: 8px; accent-color: var(--accen
   .brand { grid-area: brand; }
   .topbar nav { grid-area: nav; justify-content: flex-start; overflow-x: auto; }
   .topbar-right { grid-area: right; }
-  .container { padding: 8px 14px 30px; }
+  .container { padding: 20px 14px 30px; }
   .page-head { flex-direction: column; }
   .station-row { align-items: stretch; }
   .input-row { flex-wrap: wrap; }
