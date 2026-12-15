@@ -557,6 +557,7 @@ input[aria-invalid="true"] { outline: 2px solid var(--err); }
   gap: 8px 16px;
   margin: 0 0 12px;
 }
+.settings-section { margin-bottom: 22px; }
 .settings-info { margin: 20px 0 0; }
 .settings-hint { margin-top: 12px; }
 .detail-info { margin-top: 18px; }
@@ -570,7 +571,7 @@ progress { width: 100%; max-width: 320px; height: 8px; accent-color: var(--accen
 .appearance-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 18px;
+  gap: 24px;
 }
 .settings-section .appearance-grid + .hint { margin-top: 10px; }
 .segmented {
@@ -580,7 +581,7 @@ progress { width: 100%; max-width: 320px; height: 8px; accent-color: var(--accen
   border: 0;
 }
 .segmented legend {
-  margin-bottom: 8px;
+  margin-bottom: 10px;
   padding: 0;
   font-weight: var(--fw);
 }
