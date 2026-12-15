@@ -52,7 +52,6 @@
   "Size": "Größe",
   "Status": "Status",
   "No episodes yet. Refresh the feed to load them.": "Noch keine Folgen. Den Feed aktualisieren, um sie zu laden.",
-  "Updates": "Updates",
   "Installed version: {version}": "Installierte Version: {version}",
   "Last checked: {when}": "Zuletzt geprüft: {when}",
   "No newer version known.": "Keine neuere Version bekannt.",
@@ -66,8 +65,6 @@
   "Disk space": "Speicherplatz",
   "{free} free of {total}": "{free} frei von {total}",
   "Less than {mb} MB free – new downloads are paused.": "Weniger als {mb} MB frei – neue Downloads sind pausiert.",
-  "Stream and storage limits are configured in .env.": "Grenzen für Stream und Speicher werden in .env eingestellt.",
-  "Account": "Konto",
   "Current password": "Aktuelles Passwort",
   "New password": "Neues Passwort",
   "Repeat new password": "Neues Passwort wiederholen",
@@ -130,11 +127,7 @@
   "1 episode failed": "1 Folge fehlgeschlagen",
   "{n} episodes failed": "{n} Folgen fehlgeschlagen",
   "Last fetch failed. Open the station details for the error.": "Letzter Abruf fehlgeschlagen. Details beim Sender zeigen den Fehler.",
-  "Episodes and storage": "Folgen und Speicher",
   "Episodes per station": "Folgen pro Sender",
-  "Only the newest X episodes are kept per station; 0 means unlimited.": "Pro Sender werden nur die neuesten X Folgen behalten; 0 bedeutet unbegrenzt.",
-  "Changing the limit removes older episodes and their files immediately.": "Eine Änderung des Limits entfernt ältere Folgen und ihre Dateien sofort.",
-  "Free space is checked before and while downloading and transcoding.": "Der freie Speicher wird vor und während Download und Transkodierung geprüft.",
   "The episode limit must be a number between 0 and 1000.": "Das Folgen-Limit muss eine Zahl zwischen 0 und 1000 sein.",
   "Settings saved. {n} old episode(s) removed.": "Einstellungen gespeichert. {n} alte Folge(n) entfernt.",
   "Test URL": "URL testen",
@@ -144,6 +137,5 @@
   "No audio episodes found in this feed.": "In diesem Feed wurden keine Audio-Folgen gefunden.",
   "Untitled feed": "Feed ohne Titel",
   "Feed is valid: {title} ({n} episodes with audio).": "Feed ist gültig: {title} ({n} Folgen mit Audio).",
-  "Appearance": "Darstellung",
-  "The theme choice is saved in this browser.": "Die Design-Auswahl wird in diesem Browser gespeichert."
+  "Only the newest X episodes are kept per station (0 = unlimited); older ones are removed immediately.": "Pro Sender werden nur die neuesten X Folgen behalten (0 = unbegrenzt); ältere werden sofort entfernt."
 }

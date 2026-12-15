@@ -471,6 +471,9 @@ input[aria-invalid="true"] { outline: 2px solid var(--err); }
   gap: 8px 16px;
   margin: 0 0 12px;
 }
+.settings-info { margin: 16px 0 0; }
+.settings-section > .field { margin-top: 14px; }
+.settings-section .choice-group { margin-bottom: 14px; }
 .info-grid dt { color: var(--muted); }
 .info-grid dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 progress { width: 100%; max-width: 320px; height: 8px; accent-color: var(--accent); display: block; margin-top: 6px; }

@@ -1,9 +1,6 @@
 {% extends "base.html" %}
 {% block content %}
-  <h1 class="page-title">{{ t("Settings") }}</h1>
-
   <section class="card settings-section">
-    <h2>{{ t("Updates") }}</h2>
     <p>{{ t("Installed version: {version}", version=app_version) }}</p>
     {% if latest_version %}
       <p>{{ t("Version {version} is available.", version=latest_version.version) }}
@@ -26,30 +23,25 @@
         </label>
         <div class="form-actions">
           <button type="submit" class="btn">{{ t("Save") }}</button>
+          <button type="submit" class="btn-ghost" formaction="{{ root }}/admin/settings/check-update">{{ mdi("refresh") }} {{ t("Check now") }}</button>
         </div>
-      </form>
-      <form method="post" action="{{ root }}/admin/settings/check-update" class="inline-form">
-        <input type="hidden" name="_csrf" value="{{ csrf }}">
-        <button type="submit" class="btn-ghost">{{ mdi("refresh") }} {{ t("Check now") }}</button>
       </form>
     {% endif %}
   </section>
 
   <section class="card settings-section">
-    <h2>{{ t("Episodes and storage") }}</h2>
     <form method="post" action="{{ root }}/admin/settings/episode-limit" class="form">
       <input type="hidden" name="_csrf" value="{{ csrf }}">
       <div class="field">
         <label for="episode_limit">{{ t("Episodes per station") }}</label>
         <input id="episode_limit" name="episode_limit" type="number" min="0" max="1000" step="1" value="{{ episode_limit }}" required>
-        <p class="hint">{{ t("Only the newest X episodes are kept per station; 0 means unlimited.") }}</p>
-        <p class="hint">{{ t("Changing the limit removes older episodes and their files immediately.") }}</p>
+        <p class="hint">{{ t("Only the newest X episodes are kept per station (0 = unlimited); older ones are removed immediately.") }}</p>
       </div>
       <div class="form-actions">
         <button type="submit" class="btn">{{ t("Save") }}</button>
       </div>
     </form>
-    <dl class="info-grid">
+    <dl class="info-grid settings-info">
       <dt>{{ t("Bitrate") }}</dt><dd>{{ bitrate }} · {{ channels }} {{ t("channel(s)") }}</dd>
       <dt>{{ t("Prebuffer") }}</dt><dd>{{ prebuffer_seconds }} s</dd>
       <dt>{{ t("Feed refresh") }}</dt><dd>{{ refresh_minutes }} min</dd>
@@ -59,21 +51,17 @@
         {% if disk_free < min_free_mb * 1024 * 1024 %}
           <div class="error-text">{{ t("Less than {mb} MB free – new downloads are paused.", mb=min_free_mb) }}</div>
         {% endif %}
-        <p class="hint">{{ t("Free space is checked before and while downloading and transcoding.") }}</p>
       </dd>
     </dl>
-    <p class="muted">{{ t("Stream and storage limits are configured in .env.") }}</p>
   </section>
 
   <section class="card settings-section">
-    <h2>{{ t("Appearance") }}</h2>
     <fieldset class="choice-group">
       <legend>{{ t("Theme") }}</legend>
       <label class="choice"><input type="radio" name="settings_theme" value="auto" data-theme-choice> {{ mdi("theme-auto") }} {{ t("Auto") }}</label>
       <label class="choice"><input type="radio" name="settings_theme" value="light" data-theme-choice> {{ mdi("theme-light") }} {{ t("Light") }}</label>
       <label class="choice"><input type="radio" name="settings_theme" value="dark" data-theme-choice> {{ mdi("theme-dark") }} {{ t("Dark") }}</label>
     </fieldset>
-    <p class="hint">{{ t("The theme choice is saved in this browser.") }}</p>
     <div class="field">
       <label for="language-select">{{ t("Language") }}</label>
       <select id="language-select">
@@ -85,7 +73,6 @@
   </section>
 
   <section class="card settings-section">
-    <h2>{{ t("Account") }}</h2>
     <form method="post" action="{{ root }}/admin/settings/password" class="form">
       <input type="hidden" name="_csrf" value="{{ csrf }}">
       <div class="field">
