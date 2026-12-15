@@ -4,7 +4,7 @@ Instructions for coding agents working on Podcast Radio. This file is the single
 truth; `CLAUDE.md` only points here. Keep it current: when a command, an invariant or a
 convention changes, change it here in the same commit.
 
-Follows the reschcloud project standard 1.0
+Follows the reschcloud project standard 1.1
 (<https://github.com/reschcloud/project-template/blob/main/STANDARD.md>).
 
 ## Overview
@@ -158,8 +158,10 @@ docker compose run --rm app pytest
 
 ## Release
 
-- Write `docs/release-notes/vX.Y.Z.md` first (German, user's point of view, section
-  `## Beim Update beachten` / `## Upgrade notes`, "Nichts."/"None." if there are none), then run
+- Write `docs/release-notes/vX.Y.Z.md` first (German, user's point of view, sections
+  `## Beim Update beachten` / `## Upgrade notes`, "Nichts."/"None." if there are none, and
+  `## Update` with `./setup.sh update` plus the manual `PODCAST_RADIO_VERSION=X.Y.Z` /
+  `docker compose pull && docker compose up -d` fallback), then run
   `./scripts/release.sh X.Y.Z`. It updates `app/__init__.py` and `pyproject.toml`, commits,
   tags and pushes.
 - The tag starts `.github/workflows/release.yml`; it publishes the multi-arch image first

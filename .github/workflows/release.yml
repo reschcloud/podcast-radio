@@ -23,12 +23,14 @@ jobs:
       - uses: actions/checkout@v7
       - id: v
         run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
-      - name: Release notes exist and have upgrade notes
+      - name: Release notes exist and have upgrade notes and update steps
         run: |
           notes="docs/release-notes/${GITHUB_REF_NAME}.md"
           test -f "$notes" || { echo "::error::$notes is missing"; exit 1; }
           grep -Eq '^## (Upgrade notes|Beim Update beachten)' "$notes" \
             || { echo "::error::$notes has no '## Upgrade notes'"; exit 1; }
+          grep -Eq '^## Update' "$notes" \
+            || { echo "::error::$notes has no '## Update' section"; exit 1; }
       - name: Tag matches the version in the code
         run: |
           code_version="$(python3 -c 'import app; print(app.__version__)')"

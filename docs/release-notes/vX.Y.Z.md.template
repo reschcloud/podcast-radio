@@ -18,9 +18,20 @@
 
 Nichts.
 
+## Update
+
+Im Installationsordner:
+
+```sh
+./setup.sh update
+```
+
+Ohne Skript: in `.env` `PODCAST_RADIO_VERSION=X.Y.Z` setzen, dann
+`docker compose pull && docker compose up -d`.
+
 <!--
-Pflichtabschnitt; setup.sh zeigt ihn vor einem Update an. "Nichts." schreiben oder
-Aktionen für Betreiber auflisten, zum Beispiel:
+Pflichtabschnitte: "Beim Update beachten" zeigt setup.sh vor einem Update an; "Update" nennt
+den Update-Befehl. "Nichts." schreiben oder Aktionen für Betreiber auflisten, zum Beispiel:
 - Neue Einstellung `PODCAST_RADIO_...` in `.env.example`; setup.sh ergänzt sie mit Standard.
 - compose.yaml geändert: setup.sh ersetzt sie; lokale Anpassungen gehören in
   compose.override.yaml.
