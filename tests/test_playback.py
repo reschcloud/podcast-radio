@@ -120,6 +120,7 @@ def test_download_episode_transcodes_and_probes(isolated, tmp_path):
             station_id=station.id,
             guid="ep-dl",
             title="One",
+            published_at=datetime(2024, 1, 2, 10, 0, tzinfo=UTC),
             source_url="https://example.org/one.wav",
             status="pending",
         )
@@ -139,3 +140,25 @@ def test_download_episode_transcodes_and_probes(isolated, tmp_path):
         path = settings.media_dir / str(station.id) / episode.filename
         assert path.exists()
     assert settings.tmp_dir.exists()
+    tags = subprocess.run(
+        [
+            "ffprobe",
+            "-v",
+            "error",
+            "-show_entries",
+            "format_tags=title,artist,album,date",
+            "-of",
+            "json",
+            str(path),
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    import json
+
+    parsed = json.loads(tags.stdout)["format"]["tags"]
+    assert parsed["title"] == "One"
+    assert parsed["artist"] == "Download"
+    assert parsed["album"] == "Download"
+    assert parsed["date"].startswith("2024-01-02")

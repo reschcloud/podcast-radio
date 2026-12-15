@@ -88,10 +88,13 @@ docker compose run --rm app pytest
 - **Exactly one Uvicorn worker.** The worker thread and playback state live in the process;
   multiple workers would duplicate downloads and scheduling. `scripts/entrypoint.sh` passes
   `--workers 1`; do not change that.
-- **Downloaded files are normalized.** Every ready episode is ffmpeg-encoded to the configured
-  `PODCAST_RADIO_BITRATE` / `PODCAST_RADIO_CHANNELS`, and playback maps elapsed time to byte
-  offsets using `duration_seconds`/`size_bytes`. Do not store untranscoded files as `ready`;
-  mixed codecs/bitrates break concatenation and offsets.
+- **Downloaded files are normalized and tagged for archiving.** Every ready episode is
+  ffmpeg-encoded to the configured `PODCAST_RADIO_BITRATE` / `PODCAST_RADIO_CHANNELS` with
+  ID3 tags (`title`=episode, `artist`/`album`=station, `date`=publication date), and playback
+  maps elapsed time to byte offsets using `duration_seconds`/`size_bytes`. Do not store
+  untranscoded files as `ready`; mixed codecs/bitrates break concatenation and offsets.
+  Filenames are `<episode id>.mp3` for stability; the README "Archive" section documents the
+  schema for operators.
 - **Streaming resilience is intentional** (ADR 0006): `iter_stream` sends
   `PODCAST_RADIO_PREBUFFER_SECONDS` immediately, then paces in real time; the JS player
   reconnects on `error`/`ended`/long stall. `resolve_live` keeps one live timeline per

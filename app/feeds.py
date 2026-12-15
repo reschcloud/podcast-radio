@@ -412,7 +412,23 @@ def refresh_station(station_id: int, *, client: httpx.Client | None = None) -> i
     return added
 
 
-def _transcode(source: Path, destination: Path, settings: Settings) -> None:
+def _clean_tag(value: str | None, limit: int = 500) -> str:
+    if not value:
+        return ""
+    single_line = " ".join(str(value).replace("\r", " ").replace("\n", " ").split())
+    return single_line[:limit]
+
+
+def _transcode(
+    source: Path,
+    destination: Path,
+    settings: Settings,
+    *,
+    title: str = "",
+    artist: str = "",
+    album: str = "",
+    date: str = "",
+) -> None:
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
         raise RuntimeError("ffmpeg is not installed")
@@ -437,10 +453,12 @@ def _transcode(source: Path, destination: Path, settings: Settings) -> None:
         str(settings.channels),
         "-id3v2_version",
         "3",
-        "-f",
-        "mp3",
-        str(destination),
     ]
+    for tag, value in (("title", title), ("artist", artist), ("album", album), ("date", date)):
+        cleaned = _clean_tag(value)
+        if cleaned:
+            cmd.extend(["-metadata", f"{tag}={cleaned}"])
+    cmd.extend(["-f", "mp3", str(destination)])
     process = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
     deadline = time.monotonic() + 1800
     try:
@@ -507,6 +525,11 @@ def download_episode(episode_id: int, *, client: httpx.Client | None = None) -> 
             return False
         url = episode.source_url
         station_id = episode.station_id
+        episode_title = episode.title
+        episode_date = (
+            f"{episode.published_at:%Y-%m-%d}" if episode.published_at is not None else ""
+        )
+        station_title = station.title or station.slug
         episode.status = "downloading"
         episode.error = ""
         db.commit()
@@ -537,7 +560,15 @@ def download_episode(episode_id: int, *, client: httpx.Client | None = None) -> 
                 client.close()
         if src.stat().st_size == 0:
             raise RuntimeError("downloaded file is empty")
-        _transcode(src, dst_tmp, settings)
+        _transcode(
+            src,
+            dst_tmp,
+            settings,
+            title=episode_title,
+            artist=station_title,
+            album=station_title,
+            date=episode_date,
+        )
         duration = _probe_duration(dst_tmp, settings)
         final_dir.mkdir(parents=True, exist_ok=True)
         filename = f"{episode_id:06d}.mp3"

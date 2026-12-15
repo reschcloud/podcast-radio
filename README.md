@@ -65,6 +65,9 @@ something goes wrong, `./setup.sh rollback` returns to the previous version and 
   warns when downloads are paused, including a warning on the player screen.
 - **Mix station:** as soon as more than one station is enabled, a **Mix** station appears in
   the player and shuffles all episodes across all enabled stations.
+- **Archive-ready downloads:** normalized MP3s carry ID3 tags (episode title as title, station
+  as artist/album, publication date) so the media folder stays usable in normal audio players
+  and as an archive (see [Archive](#archive)).
 - **No third-party resources in the browser**, German and English UI, dark/light/auto theme,
   installable admin account kept in the local database.
 
@@ -205,6 +208,21 @@ Enable the needed Apache modules and reload:
 `compose.yaml`. Copy it to another system as well. Restore on a new server: install, stop
 with `docker compose down`, unpack the archive in the installation folder, start with
 `docker compose up -d`.
+
+### Archive
+
+Downloaded episodes are normalized MP3 files under `data/media/<station-id>/<episode-id>.mp3`.
+The internal ID filenames keep the mapping stable when feed titles change or new episodes
+arrive; `data/podcast-radio.sqlite3` maps each file to its station, title, feed GUID,
+publication date and source URL. Every new download is tagged with ID3 metadata:
+
+- `title`: episode title
+- `artist` / `album`: station title
+- `date`: publication date (`YYYY-MM-DD`)
+
+Copying `data/` (or `./setup.sh backup`) therefore keeps an archive that normal audio players
+can browse and sort by podcast and date even without the app. Older files downloaded before
+this tagging was added keep their old tags until they are downloaded/transcoded again.
 
 ### Troubleshooting
 
