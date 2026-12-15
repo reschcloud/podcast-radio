@@ -39,7 +39,7 @@ class Settings(BaseSettings):
     channels: int = 1
     prebuffer_seconds: int = 30
     refresh_minutes: int = 60
-    min_free_mb: int = 100
+    min_free_mb: int = 500
     podcast_search: bool = True
     search_country: str = "AT"
     feed_timeout_seconds: int = 30

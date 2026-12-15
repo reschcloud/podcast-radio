@@ -115,7 +115,7 @@ docker compose run --rm app pytest
 - **Playback state is per station and persistent** across restarts; deleting a station must
   remove `data/media/<station id>` too (`feeds.remove_station_media`).
 - **Storage guard:** free space in `data/` must stay above `PODCAST_RADIO_MIN_FREE_MB`
-  (default 100 MB) **and** at least 20 % free (`MIN_FREE_PERCENT` in `app/feeds.py`); either
+  (default 500 MB) **and** at least 20 % free (`MIN_FREE_PERCENT` in `app/feeds.py`); either
   condition triggers `feeds.storage_low()` / `storage_info().low`. `process_pending` skips
   downloads when low; `download_episode` re-checks during streaming and `_transcode` kills
   ffmpeg when the reserve is crossed. A `StorageLowError` returns the episode to `pending`

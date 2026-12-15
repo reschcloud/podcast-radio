@@ -90,7 +90,7 @@ change: `docker compose up -d`.
 | `PODCAST_RADIO_CHANNELS` | `1` | `1` mono or `2` stereo |
 | `PODCAST_RADIO_PREBUFFER_SECONDS` | `30` | burst buffer against poor networks |
 | `PODCAST_RADIO_REFRESH_MINUTES` | `60` | feed refresh interval |
-| `PODCAST_RADIO_MIN_FREE_MB` | `100` | reserve: pause downloads/transcoding below this free space or below 20 % free |
+| `PODCAST_RADIO_MIN_FREE_MB` | `500` | reserve: pause downloads/transcoding below this free space or below 20 % free |
 | `PODCAST_RADIO_PODCAST_SEARCH` | `true` | search Apple Podcasts (iTunes Search API) when adding stations; `false` disables external search |
 | `PODCAST_RADIO_SEARCH_COUNTRY` | `AT` | Apple storefront country code for search results |
 | `PODCAST_RADIO_COOKIE_SECURE` | `false` | `true` behind HTTPS/reverse proxy |

@@ -17,3 +17,4 @@ rewritten; a changed decision gets a new ADR that supersedes the old one.
 | [0009](0009-storage-percentage-example-stations.md) | Storage percentage threshold, player warning and example stations | accepted |
 | [0010](0010-podcast-search.md) | Podcast search via Apple Podcasts | accepted |
 | [0011](0011-admin-credentials-env.md) | GUI credentials in .env, plain text | accepted |
+| [0012](0012-storage-reserve-default-500.md) | Storage reserve default back to 500 MB | accepted |
