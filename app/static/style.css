@@ -441,7 +441,7 @@ button:disabled, .btn:disabled {
 .form { display: grid; gap: 14px; }
 .field { display: grid; gap: 5px; }
 .field label { font-weight: var(--fw); }
-input[type="text"], input[type="url"], input[type="password"], select {
+input[type="text"], input[type="url"], input[type="password"], input[type="search"], input[type="number"], select {
   width: 100%;
   min-height: var(--ctl-h);
   padding: 8px 12px;
