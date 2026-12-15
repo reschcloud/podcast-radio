@@ -313,12 +313,6 @@ button:disabled, .btn:disabled {
 
 /* ---------------------------------------------------------------- Player */
 
-@property --glow-angle {
-  syntax: "<angle>";
-  inherits: false;
-  initial-value: 0deg;
-}
-
 .stations {
   display: grid;
   grid-template-columns: 1fr;
@@ -333,37 +327,35 @@ button:disabled, .btn:disabled {
 .station-wrap::before {
   content: "";
   position: absolute;
-  inset: -5px;
+  inset: -10px;
   z-index: 0;
-  border-radius: calc(var(--radius) + 5px);
-  background: conic-gradient(
-    from var(--glow-angle),
-    transparent 0deg,
-    transparent 245deg,
-    rgba(201, 122, 69, .9) 315deg,
-    transparent 360deg
+  border-radius: calc(var(--radius) + 10px);
+  background: radial-gradient(
+    ellipse at center,
+    color-mix(in srgb, var(--accent) 55%, transparent) 0%,
+    color-mix(in srgb, var(--accent) 25%, transparent) 50%,
+    transparent 78%
   );
-  filter: blur(12px);
+  filter: blur(18px);
   opacity: 0;
   pointer-events: none;
-  transition: opacity .4s var(--ease);
+  transition: opacity 1s var(--ease);
 }
 .station-wrap.active.is-playing::before {
-  opacity: .65;
-  animation: station-glow 8s linear infinite;
+  opacity: .36;
+  animation: station-halo 7s ease-in-out infinite;
 }
 .station-wrap.active.is-buffering::before {
   opacity: 0;
-  animation:
-    station-glow 8s linear infinite,
-    station-glow-build 8s ease-out forwards;
+  animation: station-halo-build 4.5s ease-out forwards;
 }
-@keyframes station-glow {
-  to { --glow-angle: 360deg; }
+@keyframes station-halo {
+  0%, 100% { opacity: .28; }
+  50% { opacity: .42; }
 }
-@keyframes station-glow-build {
+@keyframes station-halo-build {
   from { opacity: 0; }
-  to { opacity: .65; }
+  to { opacity: .36; }
 }
 .station-btn {
   position: relative;
@@ -387,7 +379,9 @@ button:disabled, .btn:disabled {
 @media (hover: hover) {
   .station-btn:hover:not(:disabled) { background: var(--surface-2); }
 }
-.station-btn.active { background: var(--surface-2); }
+.station-btn.active {
+  background: color-mix(in srgb, var(--accent) 18%, var(--surface));
+}
 .station-btn:disabled { opacity: .5; cursor: not-allowed; }
 .station-name { font-weight: var(--fw); }
 .station-meta { color: var(--muted); }
@@ -514,5 +508,6 @@ progress { width: 100%; max-width: 320px; height: 8px; accent-color: var(--accen
   *, *::before, *::after {
     transition-duration: 0.01ms !important;
     animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
   }
 }
