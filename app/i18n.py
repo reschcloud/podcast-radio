@@ -74,15 +74,11 @@ def negotiate(preference: str | None, accept_language: str | None) -> str:
 
 
 JS_MESSAGES: tuple[str, ...] = (
-    "Ready",
     "Connecting…",
     "Buffering…",
     "Live",
     "Paused",
     "Connection lost – reconnecting…",
-    "No episode available yet.",
-    "This station has no downloaded episodes yet.",
-    "Playback failed. Try another station.",
     "Testing URL…",
     "The URL test failed.",
 )

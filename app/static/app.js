@@ -143,10 +143,7 @@
 
   // ------------------------------------------------------------ player
   var audio = document.getElementById("player");
-  var stateBadge = document.getElementById("player-state");
-  var stateText = document.getElementById("player-state-text");
-  var stationTitle = document.getElementById("stationTitle");
-  var stationDescription = document.getElementById("stationDescription");
+  var statusElement = document.getElementById("player-status");
   var stationButtons = Array.prototype.slice.call(
     document.querySelectorAll(".station-btn")
   );
@@ -154,15 +151,12 @@
 
   var currentStation = null;
   var wantPlay = false;
-  var switching = false;
-  var reconnecting = false;
   var reconnectTimer = null;
   var stallTimer = null;
   var reconnectAttempt = 0;
 
-  function setState(key, tone) {
-    if (stateText) stateText.textContent = tr(key);
-    if (stateBadge) stateBadge.setAttribute("data-tone", tone);
+  function setStatus(key) {
+    if (statusElement) statusElement.textContent = tr(key);
   }
 
   function clearTimers() {
@@ -178,44 +172,43 @@
 
   function streamUrl() {
     if (!currentStation) return "";
-    var base = currentStation.getAttribute("data-stream-url");
-    return base + "?t=" + Date.now();
+    return currentStation.getAttribute("data-stream-url") + "?t=" + Date.now();
+  }
+
+  function markActive(button) {
+    stationButtons.forEach(function (item) {
+      var active = item === button;
+      item.classList.toggle("active", active);
+      item.setAttribute("aria-pressed", active ? "true" : "false");
+    });
   }
 
   function startPlayback() {
     if (!currentStation) return;
-    switching = true;
     try {
       audio.src = streamUrl();
       audio.load();
       var promise = audio.play();
       if (promise && promise.catch) {
         promise.catch(function (error) {
-          switching = false;
           if (error && error.name === "NotAllowedError") {
             wantPlay = false;
-            reconnecting = false;
-            setState("Paused", "idle");
+            markActive(null);
+            setStatus("Paused");
           } else {
             scheduleReconnect();
           }
         });
       }
     } catch (e) {
-      switching = false;
       scheduleReconnect();
     }
-    window.setTimeout(function () {
-      switching = false;
-    }, 400);
   }
 
   function scheduleReconnect() {
-    if (!currentStation || !wantPlay) return;
-    if (reconnectTimer) return;
+    if (!currentStation || !wantPlay || reconnectTimer) return;
     clearTimers();
-    reconnecting = true;
-    setState("Connection lost – reconnecting…", "warn");
+    setStatus("Connection lost – reconnecting…");
     var delay = Math.min(1000 * Math.pow(2, reconnectAttempt), 10000);
     reconnectAttempt += 1;
     reconnectTimer = window.setTimeout(function () {
@@ -230,29 +223,18 @@
     stallTimer = window.setTimeout(function () {
       stallTimer = null;
       if (!currentStation || !wantPlay) return;
-      if (audio.readyState < 3) {
-        scheduleReconnect();
-      }
+      if (audio.readyState < 3) scheduleReconnect();
     }, 9000);
   }
 
   function selectStation(button) {
     if (button.disabled) return;
     clearTimers();
-    reconnectTimer = null;
-    stallTimer = null;
     reconnectAttempt = 0;
-    reconnecting = false;
     wantPlay = true;
     currentStation = button;
-    stationButtons.forEach(function (item) {
-      item.classList.toggle("active", item === button);
-    });
-    if (stationTitle) stationTitle.textContent = button.getAttribute("data-title") || "";
-    if (stationDescription) {
-      stationDescription.textContent = button.getAttribute("data-description") || "";
-    }
-    setState("Connecting…", "accent");
+    markActive(button);
+    setStatus("Connecting…");
     startPlayback();
   }
 
@@ -262,41 +244,23 @@
     });
   });
 
-  audio.addEventListener("play", function () {
-    if (!currentStation) return;
-    wantPlay = true;
-    reconnecting = true;
-    if (audio.readyState < 3) setState("Connecting…", "accent");
-  });
   audio.addEventListener("playing", function () {
-    reconnecting = false;
     reconnectAttempt = 0;
-    if (reconnectTimer) {
-      window.clearTimeout(reconnectTimer);
-      reconnectTimer = null;
-    }
     if (stallTimer) {
       window.clearTimeout(stallTimer);
       stallTimer = null;
     }
-    setState("Live", "ok");
+    setStatus("Live");
   });
   audio.addEventListener("waiting", function () {
     if (!currentStation || !wantPlay) return;
-    setState("Buffering…", "warn");
+    setStatus("Buffering…");
     armStallTimer();
   });
   audio.addEventListener("stalled", function () {
     if (!currentStation || !wantPlay) return;
-    setState("Buffering…", "warn");
+    setStatus("Buffering…");
     armStallTimer();
-  });
-  audio.addEventListener("pause", function () {
-    if (switching || reconnecting) return;
-    if (audio.ended) return;
-    wantPlay = false;
-    clearTimers();
-    setState("Paused", "idle");
   });
   audio.addEventListener("ended", function () {
     if (currentStation && wantPlay) scheduleReconnect();
@@ -305,12 +269,9 @@
     if (currentStation && wantPlay) scheduleReconnect();
   });
   audio.addEventListener("timeupdate", function () {
-    if (audio.readyState >= 3) {
-      reconnecting = false;
-      if (stallTimer) {
-        window.clearTimeout(stallTimer);
-        stallTimer = null;
-      }
+    if (audio.readyState >= 3 && stallTimer) {
+      window.clearTimeout(stallTimer);
+      stallTimer = null;
     }
   });
   window.addEventListener("online", function () {

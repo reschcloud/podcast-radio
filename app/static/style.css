@@ -308,10 +308,10 @@ button:disabled, .btn:disabled {
 }
 .station-btn {
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 4px;
-  min-height: 76px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 64px;
   padding: 14px 16px;
   border: 0;
   border-radius: var(--radius);
@@ -328,18 +328,9 @@ button:disabled, .btn:disabled {
 .station-btn.active { background: var(--surface-2); box-shadow: inset 3px 0 0 var(--accent); }
 .station-btn:disabled { opacity: .5; cursor: not-allowed; }
 .station-name { font-weight: var(--fw); }
+.station-now { display: none; align-items: center; color: var(--accent); }
+.station-btn.active .station-now { display: inline-flex; }
 .station-meta { color: var(--muted); }
-
-.player-card { position: sticky; bottom: 12px; }
-.player-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
-  margin-bottom: 6px;
-}
-audio#player { width: 100%; margin-top: 12px; }
 
 /* ---------------------------------------------------------------- Lists & tables */
 
@@ -455,7 +446,6 @@ progress { width: 100%; max-width: 320px; height: 8px; accent-color: var(--accen
   .info-grid { grid-template-columns: 1fr; gap: 2px; }
   .info-grid dd { margin-bottom: 8px; }
   .stations { grid-template-columns: 1fr; }
-  .player-card { bottom: 0; }
   .btn, .btn-ghost, .btn-danger, .icon-btn, .station-btn { min-height: 44px; }
   input[type="text"], input[type="url"], input[type="password"], select { font-size: 16px; }
 }

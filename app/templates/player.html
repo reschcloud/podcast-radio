@@ -1,8 +1,5 @@
 {% extends "base.html" %}
 {% block content %}
-  <h1 class="page-title">{{ t("Podcast Radio") }}</h1>
-  <p class="lead">{{ t("Pick a station and listen live. Downloads and playback continue in the background.") }}</p>
-
   {% if stations %}
     <div class="stations" id="stations">
       {% for station in stations %}
@@ -10,31 +7,15 @@
                 data-station-id="{{ station.id }}"
                 data-stream-url="{{ root }}{{ station.stream_url }}"
                 data-title="{{ station.title }}"
-                data-description="{{ station.description }}"
+                aria-pressed="false"
                 {% if station.ready == 0 %}disabled title="{{ t('This station has no downloaded episodes yet.') }}"{% endif %}>
           <span class="station-name">{{ station.title }}</span>
-          <span class="station-meta">
-            {% if station.ready > 0 %}
-              {{ t("{n} episodes ready", n=station.ready) }}{% if station.pending > 0 %} · {{ t("{n} pending", n=station.pending) }}{% endif %}
-            {% else %}
-              {{ t("No episode available yet.") }}
-            {% endif %}
-          </span>
+          <span class="station-now" aria-hidden="true">{{ mdi("play") }}</span>
         </button>
       {% endfor %}
     </div>
-
-    <section class="card player-card" aria-live="polite">
-      <div class="player-head">
-        <h2 id="stationTitle">{{ t("Choose a station") }}</h2>
-        <div class="badge" id="player-state" data-tone="idle">
-          <span class="dot"></span>
-          <span id="player-state-text">{{ t("Ready") }}</span>
-        </div>
-      </div>
-      <p id="stationDescription" class="muted"></p>
-      <audio id="player" controls preload="auto"></audio>
-    </section>
+    <audio id="player" preload="auto" hidden></audio>
+    <p class="sr-only" id="player-status" role="status" aria-live="polite"></p>
   {% else %}
     <div class="card empty-state">
       <p>{{ t("No stations configured yet.") }}</p>
