@@ -19,8 +19,8 @@ starts the latest release and prints the one-time admin password. Open
 `http://127.0.0.1:8000` on the server (set `PODCAST_RADIO_BIND=0.0.0.0` in `.env` and run
 `docker compose up -d` to reach it from other devices, or use a reverse proxy), sign in with
 `admin` and the printed password, then add your first podcast under **Stations → Add
-station**. The password is shown only once; change it under **Settings → Account** or reset
-it with `docker compose exec app setpriv --reuid=1000 --regid=1000 --clear-groups python -m app.cli set-password admin`.
+station**. The password is shown only once; change it in **Settings** or reset it with
+`docker compose exec app setpriv --reuid=1000 --regid=1000 --clear-groups python -m app.cli set-password admin`.
 
 **Update** – in the installation folder: `./setup.sh update` (details: [Update](#update)).
 
@@ -64,6 +64,10 @@ something goes wrong, `./setup.sh rollback` returns to the previous version and 
   the player and shuffles all episodes across all enabled stations.
 - **No third-party resources in the browser**, German and English UI, dark/light/auto theme,
   installable admin account kept in the local database.
+
+![Stations](docs/screenshots/stations.png)
+
+![Settings](docs/screenshots/settings.png)
 
 ## Configuration
 

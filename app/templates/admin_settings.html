@@ -1,32 +1,20 @@
 {% extends "base.html" %}
 {% block content %}
   <section class="card settings-section">
-    <p>{{ t("Installed version: {version}", version=app_version) }}</p>
-    {% if latest_version %}
-      <p>{{ t("Version {version} is available.", version=latest_version.version) }}
-        <a href="{{ latest_version.url }}" target="_blank" rel="noopener">{{ t("Release notes") }}</a></p>
-      <p><code>{{ latest_version.command }}</code></p>
-    {% else %}
-      <p class="muted">{{ t("No newer version known.") }}</p>
-    {% endif %}
-    {% if update_checked_at %}
-      <p class="muted">{{ t("Last checked: {when}", when=update_checked_at|dt) }}</p>
-    {% endif %}
-    {% if not update_check_env %}
-      <div class="flash flash-warn">{{ t("The update check is switched off in .env (PODCAST_RADIO_UPDATE_CHECK=false).") }}</div>
-    {% else %}
-      <form method="post" action="{{ root }}/admin/settings/update-check" class="form">
-        <input type="hidden" name="_csrf" value="{{ csrf }}">
-        <label class="check">
-          <input type="checkbox" name="enabled" value="1" {% if update_check_enabled %}checked{% endif %}>
-          <span>{{ t("Check GitHub once a day for a new release") }}</span>
-        </label>
-        <div class="form-actions">
-          <button type="submit" class="btn">{{ t("Save") }}</button>
-          <button type="submit" class="btn-ghost" formaction="{{ root }}/admin/settings/check-update">{{ mdi("refresh") }} {{ t("Check now") }}</button>
-        </div>
-      </form>
-    {% endif %}
+    <fieldset class="choice-group">
+      <legend>{{ t("Theme") }}</legend>
+      <label class="choice"><input type="radio" name="settings_theme" value="auto" data-theme-choice> {{ mdi("theme-auto") }} {{ t("Auto") }}</label>
+      <label class="choice"><input type="radio" name="settings_theme" value="light" data-theme-choice> {{ mdi("theme-light") }} {{ t("Light") }}</label>
+      <label class="choice"><input type="radio" name="settings_theme" value="dark" data-theme-choice> {{ mdi("theme-dark") }} {{ t("Dark") }}</label>
+    </fieldset>
+    <div class="field">
+      <label for="language-select">{{ t("Language") }}</label>
+      <select id="language-select">
+        {% for code, label in languages.items() %}
+          <option value="{{ code }}" {% if code == lang %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </div>
   </section>
 
   <section class="card settings-section">
@@ -56,23 +44,6 @@
   </section>
 
   <section class="card settings-section">
-    <fieldset class="choice-group">
-      <legend>{{ t("Theme") }}</legend>
-      <label class="choice"><input type="radio" name="settings_theme" value="auto" data-theme-choice> {{ mdi("theme-auto") }} {{ t("Auto") }}</label>
-      <label class="choice"><input type="radio" name="settings_theme" value="light" data-theme-choice> {{ mdi("theme-light") }} {{ t("Light") }}</label>
-      <label class="choice"><input type="radio" name="settings_theme" value="dark" data-theme-choice> {{ mdi("theme-dark") }} {{ t("Dark") }}</label>
-    </fieldset>
-    <div class="field">
-      <label for="language-select">{{ t("Language") }}</label>
-      <select id="language-select">
-        {% for code, label in languages.items() %}
-          <option value="{{ code }}" {% if code == lang %}selected{% endif %}>{{ label }}</option>
-        {% endfor %}
-      </select>
-    </div>
-  </section>
-
-  <section class="card settings-section">
     <form method="post" action="{{ root }}/admin/settings/password" class="form">
       <input type="hidden" name="_csrf" value="{{ csrf }}">
       <div class="field">
@@ -91,5 +62,34 @@
         <button type="submit" class="btn">{{ t("Change password") }}</button>
       </div>
     </form>
+  </section>
+
+  <section class="card settings-section">
+    <p>{{ t("Installed version: {version}", version=app_version) }}</p>
+    {% if latest_version %}
+      <p>{{ t("Version {version} is available.", version=latest_version.version) }}
+        <a href="{{ latest_version.url }}" target="_blank" rel="noopener">{{ t("Release notes") }}</a></p>
+      <p><code>{{ latest_version.command }}</code></p>
+    {% else %}
+      <p class="muted">{{ t("No newer version known.") }}</p>
+    {% endif %}
+    {% if update_checked_at %}
+      <p class="muted">{{ t("Last checked: {when}", when=update_checked_at|dt) }}</p>
+    {% endif %}
+    {% if not update_check_env %}
+      <div class="flash flash-warn">{{ t("The update check is switched off in .env (PODCAST_RADIO_UPDATE_CHECK=false).") }}</div>
+    {% else %}
+      <form method="post" action="{{ root }}/admin/settings/update-check" class="form">
+        <input type="hidden" name="_csrf" value="{{ csrf }}">
+        <label class="check">
+          <input type="checkbox" name="enabled" value="1" {% if update_check_enabled %}checked{% endif %}>
+          <span>{{ t("Check GitHub once a day for a new release") }}</span>
+        </label>
+        <div class="form-actions">
+          <button type="submit" class="btn">{{ t("Save") }}</button>
+          <button type="submit" class="btn-ghost" formaction="{{ root }}/admin/settings/check-update">{{ mdi("refresh") }} {{ t("Check now") }}</button>
+        </div>
+      </form>
+    {% endif %}
   </section>
 {% endblock %}
