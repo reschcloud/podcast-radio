@@ -59,7 +59,8 @@ def player_page(request: Request, db: Session = Depends(get_db)):
             + counts.get(station.id, {}).get("downloading", 0)
             for station in stations
         )
-        items.append(
+        items.insert(
+            0,
             {
                 "id": mix.id,
                 "slug": mix.slug,
@@ -70,7 +71,7 @@ def player_page(request: Request, db: Session = Depends(get_db)):
                 "failed": 0,
                 "stream_url": f"/stream/{mix.slug}.mp3",
                 "is_mix": True,
-            }
+            },
         )
     return render(
         request,

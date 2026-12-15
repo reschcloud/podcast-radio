@@ -154,6 +154,7 @@ def test_mix_station_exists_only_with_multiple_enabled_stations(isolated, client
     assert page.status_code == 200
     assert "Mix" in page.text
     assert "/stream/mix.mp3" in page.text
+    assert page.text.index("/stream/mix.mp3") < page.text.index("/stream/first.mp3")
 
     with SessionLocal() as db:
         station = db.get(Station, second_id)

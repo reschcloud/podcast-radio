@@ -324,11 +324,12 @@ button:disabled, .btn:disabled {
   grid-template-columns: 1fr;
   gap: var(--gap);
   width: 100%;
-  max-width: 560px;
+  max-width: 480px;
   margin: 0 auto 16px;
 }
 .station-wrap { position: relative; border-radius: var(--radius); }
-.station-wrap.station-mix { margin-top: 20px; }
+.station-wrap.active { z-index: 10; }
+.station-wrap.station-mix { margin-bottom: 20px; }
 .station-wrap::before {
   content: "";
   position: absolute;
