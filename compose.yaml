@@ -1,0 +1,26 @@
+# SPDX-FileCopyrightText: 2026 Michael Resch
+# SPDX-License-Identifier: EUPL-1.2
+#
+# Podcast Radio – production setup. setup.sh replaces this file on every update:
+# put local changes into compose.override.yaml (merged automatically, never touched).
+# The version comes from .env: PODCAST_RADIO_VERSION=X.Y.Z (set by setup.sh).
+name: podcast-radio
+
+services:
+  app:
+    image: ghcr.io/reschcloud/podcast-radio:${PODCAST_RADIO_VERSION:?set PODCAST_RADIO_VERSION in .env}
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      # 127.0.0.1: only a reverse proxy on this host can reach the app.
+      # PODCAST_RADIO_BIND=0.0.0.0 exposes it directly; use a reverse proxy for HTTPS.
+      - "${PODCAST_RADIO_BIND:-127.0.0.1}:${PODCAST_RADIO_PORT:-8000}:8000"
+    volumes:
+      - ./data:/data
+    healthcheck:
+      # /healthz answers 200 when the app is ready (database reachable, migrations done).
+      test: ["CMD", "python", "-m", "app.healthcheck"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 60s

@@ -1,0 +1,16 @@
+# Architecture decision records
+
+Decisions behind Podcast Radio with their reasons. Format and rules: see
+[template.md](template.md) and AGENTS.md ("Architecture decisions"). Accepted ADRs are not
+rewritten; a changed decision gets a new ADR that supersedes the old one.
+
+| ADR | Decision | Status |
+|---|---|---|
+| [0001](0001-record-architecture-decisions.md) | Record architecture decisions as ADRs | accepted |
+| [0002](0002-license-eupl-1-2.md) | License under EUPL-1.2 | accepted |
+| [0003](0003-install-and-update.md) | Install and update with the shared setup.sh contract | accepted |
+| [0004](0004-update-check.md) | Detect new releases and inform the user | accepted |
+| [0005](0005-design-principles.md) | Follow the shared design principles | accepted |
+| [0006](0006-playback-resilience.md) | Live streaming resilience and station playback | accepted |
+| [0007](0007-warm-accent.md) | Warm orange-brown accent colour | accepted |
+| [0008](0008-episode-limit-storage-mix.md) | Episode limit, storage guard and Mix station | accepted |

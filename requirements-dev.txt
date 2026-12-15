@@ -1,0 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Michael Resch
+# SPDX-License-Identifier: EUPL-1.2
+
+-r requirements.txt
+pytest==9.0.2
+ruff==0.15.8

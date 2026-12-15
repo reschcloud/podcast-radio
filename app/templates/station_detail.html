@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+{% block content %}
+  <div class="page-head">
+    <div>
+      <div class="title-line">
+        <h1 class="page-title">{{ station.title }}</h1>
+        {% if station.enabled %}
+          <span class="badge" data-tone="ok"><span class="dot"></span>{{ t("Active") }}</span>
+        {% else %}
+          <span class="badge" data-tone="idle"><span class="dot"></span>{{ t("Disabled") }}</span>
+        {% endif %}
+      </div>
+      <p class="lead">{{ station.description }}</p>
+    </div>
+    <a class="btn-ghost" href="{{ root }}/admin">{{ mdi("arrow-left") }} <span>{{ t("Stations") }}</span></a>
+  </div>
+
+  <section class="card">
+    <dl class="info-grid">
+      <dt>{{ t("Feed URL") }}</dt><dd><code>{{ station.feed_url }}</code></dd>
+      <dt>{{ t("Stream URL") }}</dt><dd><code>{{ root }}/stream/{{ station.slug }}.mp3</code></dd>
+      <dt>{{ t("Episodes") }}</dt>
+      <dd>{{ t("{ready} ready", ready=station.ready) }} · {{ t("{pending} pending", pending=station.pending) }} · {{ t("{failed} failed", failed=station.failed) }}</dd>
+      <dt>{{ t("Last refresh") }}</dt><dd>{{ station.last_refresh_at|dt }} ({{ station.last_refresh_at|ago }})</dd>
+    </dl>
+    {% if station.last_error %}
+      <div class="flash flash-error">{{ station.last_error }}</div>
+    {% endif %}
+    <div class="action-row">
+      <form method="post" action="{{ root }}/admin/stations/{{ station.id }}/refresh" class="inline-form">
+        <input type="hidden" name="_csrf" value="{{ csrf }}">
+        <button type="submit" class="btn">{{ mdi("refresh") }} {{ t("Refresh now") }}</button>
+      </form>
+      {% if station.failed > 0 %}
+        <form method="post" action="{{ root }}/admin/stations/{{ station.id }}/retry" class="inline-form">
+          <input type="hidden" name="_csrf" value="{{ csrf }}">
+          <button type="submit" class="btn-ghost">{{ mdi("refresh") }} {{ t("Retry failed downloads") }}</button>
+        </form>
+      {% endif %}
+      <a class="btn-ghost" href="{{ root }}/admin/stations/{{ station.id }}/edit">{{ mdi("edit") }} {{ t("Edit") }}</a>
+      <form method="post" action="{{ root }}/admin/stations/{{ station.id }}/delete" class="inline-form">
+        <input type="hidden" name="_csrf" value="{{ csrf }}">
+        <button type="submit" class="btn-danger">{{ mdi("delete") }} {{ t("Delete") }}</button>
+      </form>
+    </div>
+  </section>
+
+  <h2 class="section-title">{{ t("Episodes") }}</h2>
+  {% if episodes %}
+    <div class="card table-card">
+      <table class="table">
+        <thead>
+          <tr>
+            <th>{{ t("Title") }}</th>
+            <th>{{ t("Published") }}</th>
+            <th>{{ t("Duration") }}</th>
+            <th>{{ t("Size") }}</th>
+            <th>{{ t("Status") }}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for episode in episodes %}
+            <tr>
+              <td>
+                {{ episode.title }}
+                {% if episode.error %}<div class="error-text">{{ episode.error }}</div>{% endif %}
+              </td>
+              <td class="nowrap">{{ episode.published_at|date }}</td>
+              <td class="nowrap">{{ episode.duration_seconds|duration }}</td>
+              <td class="nowrap">{{ episode.size_bytes|bytes }}</td>
+              <td class="nowrap">
+                <span class="badge" data-tone="{{ episode.status|status_tone }}">
+                  <span class="dot"></span>{{ episode.status|status_label }}
+                </span>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <div class="card empty-state">
+      <p>{{ t("No episodes yet. Refresh the feed to load them.") }}</p>
+    </div>
+  {% endif %}
+{% endblock %}

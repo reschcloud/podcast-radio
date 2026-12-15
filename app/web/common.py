@@ -1,0 +1,170 @@
+# SPDX-FileCopyrightText: 2026 Michael Resch
+# SPDX-License-Identifier: EUPL-1.2
+
+from __future__ import annotations
+
+import secrets
+from datetime import UTC, datetime
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from fastapi import HTTPException, Request
+from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.templating import Jinja2Templates
+
+from .. import __version__, i18n, updatecheck
+from ..config import get_settings
+from ..i18n import t
+from ..icons import mdi
+from ..util import human_bytes, human_duration
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
+
+
+def _local(value: datetime | None) -> datetime | None:
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=UTC)
+    return value.astimezone(get_settings().zone)
+
+
+def _dt(value: datetime | None) -> str:
+    local = _local(value)
+    if local is None:
+        return "—"
+    if i18n.current() == "de":
+        return local.strftime("%d.%m.%Y %H:%M")
+    return local.strftime("%Y-%m-%d %H:%M")
+
+
+def _date(value: datetime | None) -> str:
+    local = _local(value)
+    if local is None:
+        return "—"
+    if i18n.current() == "de":
+        return local.strftime("%d.%m.%Y")
+    return local.strftime("%Y-%m-%d")
+
+
+def _ago(value: datetime | None) -> str:
+    if value is None:
+        return t("never")
+    local = _local(value)
+    assert local is not None
+    seconds = (datetime.now(UTC) - local).total_seconds()
+    if seconds < 60:
+        return t("just now")
+    if seconds < 3600:
+        return t("{n} min ago", n=int(seconds // 60))
+    if seconds < 86400:
+        return t("{n} h ago", n=int(seconds // 3600))
+    return _dt(value)
+
+
+EPISODE_STATUS = {
+    "pending": ("Pending", "muted"),
+    "downloading": ("Downloading", "accent"),
+    "ready": ("Ready", "ok"),
+    "failed": ("Failed", "error"),
+}
+
+
+def episode_status_label(status: str) -> str:
+    key = EPISODE_STATUS.get(status, (status, "muted"))[0]
+    return t(key)
+
+
+def episode_status_tone(status: str) -> str:
+    return EPISODE_STATUS.get(status, (status, "muted"))[1]
+
+
+templates.env.filters["bytes"] = human_bytes
+templates.env.filters["duration"] = human_duration
+templates.env.filters["dt"] = _dt
+templates.env.filters["date"] = _date
+templates.env.filters["ago"] = _ago
+templates.env.filters["status_label"] = episode_status_label
+templates.env.filters["status_tone"] = episode_status_tone
+templates.env.globals["app_version"] = __version__
+templates.env.globals["mdi"] = mdi
+templates.env.globals["t"] = t
+templates.env.globals["languages"] = i18n.LANGUAGES
+templates.env.globals["js_messages"] = i18n.js_messages
+templates.env.globals["update_notice"] = updatecheck.notice
+templates.env.globals["update_command"] = updatecheck.UPDATE_COMMAND
+templates.env.globals["repository_url"] = updatecheck.REPOSITORY_URL
+
+
+def ensure_csrf(request: Request) -> str:
+    token = request.session.get("csrf")
+    if not token:
+        token = secrets.token_urlsafe(32)
+        request.session["csrf"] = token
+    return str(token)
+
+
+def verify_csrf(request: Request, form) -> None:
+    expected = request.session.get("csrf")
+    provided = form.get("_csrf")
+    if not expected or not provided or not secrets.compare_digest(str(provided), str(expected)):
+        raise HTTPException(status_code=403, detail="CSRF validation failed")
+
+
+def flash(request: Request, message: str, category: str = "ok") -> None:
+    request.session.setdefault("_flashes", []).append({"message": message, "category": category})
+
+
+def request_path(request: Request) -> str:
+    path = request.url.path
+    root = request.scope.get("root_path", "") or ""
+    if root and path.startswith(root):
+        path = path[len(root) :] or "/"
+    return path
+
+
+def root_path(request: Request) -> str:
+    return request.scope.get("root_path", "") or ""
+
+
+def redirect_to(request: Request, path: str, status_code: int = 303) -> RedirectResponse:
+    if not path.startswith("/"):
+        path = "/" + path
+    return RedirectResponse(f"{root_path(request)}{path}", status_code=status_code)
+
+
+def safe_next(value: str | None) -> str:
+    if not value:
+        return "/"
+    parts = urlsplit(value)
+    if parts.scheme or parts.netloc or not parts.path.startswith("/"):
+        return "/"
+    if parts.path.startswith("//"):
+        return "/"
+    query = f"?{parts.query}" if parts.query else ""
+    return parts.path + query
+
+
+def form_text(form, key: str, default: str = "") -> str:
+    value = form.get(key)
+    if value is None:
+        return default
+    return str(value).strip()
+
+
+def form_bool(form, key: str) -> bool:
+    return str(form.get(key, "")).lower() in {"1", "true", "yes", "on"}
+
+
+def render(request: Request, name: str, *, status_code: int = 200, **context) -> HTMLResponse:
+    flashes = request.session.pop("_flashes", [])
+    context.setdefault("csrf", ensure_csrf(request))
+    context.setdefault("user", getattr(request.state, "user", None))
+    context.setdefault("flashes", flashes)
+    context.setdefault("path", request_path(request))
+    context.setdefault("root", root_path(request))
+    context.setdefault("lang", i18n.current())
+    return templates.TemplateResponse(
+        request=request, name=name, context=context, status_code=status_code
+    )

@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block content %}
+  <div class="page-head">
+    <div>
+      <h1 class="page-title">{{ title }}</h1>
+    </div>
+    <a class="btn-ghost" href="{{ root }}/admin">{{ mdi("arrow-left") }} <span>{{ t("Stations") }}</span></a>
+  </div>
+
+  {% if errors %}
+    <div class="flash flash-error" role="alert">{{ t("Please check the marked fields.") }}</div>
+  {% endif %}
+
+  <form method="post" class="card form" action="{% if station_id %}{{ root }}/admin/stations/{{ station_id }}/edit{% else %}{{ root }}/admin/stations/new{% endif %}">
+    <input type="hidden" name="_csrf" value="{{ csrf }}">
+    <div class="field">
+      <label for="title">{{ t("Title") }}</label>
+      <input id="title" name="title" type="text" value="{{ form.title }}" maxlength="200" required
+             {% if errors.title %}aria-invalid="true" aria-describedby="err-title"{% endif %}>
+      {% if errors.title %}<p class="field-error" id="err-title">{{ errors.title }}</p>{% endif %}
+    </div>
+    <div class="field">
+      <label for="feed_url">{{ t("Feed URL") }}</label>
+      <input id="feed_url" name="feed_url" type="url" value="{{ form.feed_url }}" maxlength="2000" required
+             placeholder="https://example.org/feed/mp3"
+             {% if errors.feed_url %}aria-invalid="true" aria-describedby="err-feed"{% endif %}>
+      {% if errors.feed_url %}<p class="field-error" id="err-feed">{{ errors.feed_url }}</p>{% endif %}
+    </div>
+    <div class="field">
+      <label for="slug">{{ t("Slug (URL name)") }}</label>
+      <input id="slug" name="slug" type="text" value="{{ form.slug }}" maxlength="60"
+             pattern="[a-z0-9]+(?:-[a-z0-9]+)*" placeholder="{{ t('Generated from the title if empty') }}"
+             {% if errors.slug %}aria-invalid="true" aria-describedby="err-slug"{% endif %}>
+      {% if errors.slug %}<p class="field-error" id="err-slug">{{ errors.slug }}</p>{% endif %}
+      <p class="hint">{{ t("The station is streamed at /stream/<slug>.mp3.") }}</p>
+    </div>
+    <label class="check">
+      <input type="checkbox" name="enabled" value="1" {% if form.enabled %}checked{% endif %}>
+      <span>{{ t("Enabled") }}</span>
+    </label>
+    <div class="form-actions">
+      <button type="submit" class="btn">{{ t("Save") }}</button>
+      <a class="btn-ghost" href="{% if station_id %}{{ root }}/admin/stations/{{ station_id }}{% else %}{{ root }}/admin{% endif %}">{{ t("Cancel") }}</a>
+    </div>
+  </form>
+{% endblock %}

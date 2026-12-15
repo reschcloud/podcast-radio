@@ -1,0 +1,22 @@
+# Secrets and local configuration – never commit (AGENTS.md, "Conventions").
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Runtime data and backups – may contain personal data.
+data/
+backups/
+
+# Local notes for coding agents (AGENTS.md, "Conventions")
+CLAUDE.local.md
+
+# Local development caches
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/

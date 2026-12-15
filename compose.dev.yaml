@@ -1,0 +1,14 @@
+# SPDX-FileCopyrightText: 2026 Michael Resch
+# SPDX-License-Identifier: EUPL-1.2
+#
+# Development: build from the checkout instead of pulling the release image.
+#   docker compose -f compose.yaml -f compose.dev.yaml up -d --build
+# setup.sh refuses to update a checkout (it contains .git).
+services:
+  app:
+    image: podcast-radio:dev
+    build:
+      context: .
+      args:
+        VERSION: dev
+        DEV: "1"

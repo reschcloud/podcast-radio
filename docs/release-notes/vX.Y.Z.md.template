@@ -1,0 +1,28 @@
+# Podcast Radio X.Y.Z
+
+{{EIN_SATZ_ZUR_VERSION_AUS_NUTZERSICHT}}
+
+## Neu
+
+- {{WAS_NUTZER_JETZT_TUN_KÖNNEN}}
+
+## Geändert
+
+- {{WAS_SICH_ANDERS_VERHÄLT}}
+
+## Behoben
+
+- {{WAS_KAPUTT_WAR}}
+
+## Beim Update beachten
+
+Nichts.
+
+<!--
+Pflichtabschnitt; setup.sh zeigt ihn vor einem Update an. "Nichts." schreiben oder
+Aktionen für Betreiber auflisten, zum Beispiel:
+- Neue Einstellung `PODCAST_RADIO_...` in `.env.example`; setup.sh ergänzt sie mit Standard.
+- compose.yaml geändert: setup.sh ersetzt sie; lokale Anpassungen gehören in
+  compose.override.yaml.
+- Änderungen an Datenbank/Medien: Migration läuft beim Start automatisch.
+-->

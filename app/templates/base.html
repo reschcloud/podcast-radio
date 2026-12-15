@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="{{ lang }}">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#111214">
+  <title>{{ title }} – Podcast Radio</title>
+  <script src="{{ root }}/static/theme.js"></script>
+  <link rel="stylesheet" href="{{ root }}/static/style.css">
+  <link rel="icon" href="{{ root }}/static/favicon.svg" type="image/svg+xml">
+</head>
+<body>
+  <a class="skip-link" href="#main">{{ t("Skip to content") }}</a>
+  <header class="topbar">
+    <a class="brand" href="{{ root }}/">{{ mdi("radio") }} <span>Podcast Radio</span></a>
+    <nav aria-label="{{ t('Main navigation') }}">
+      <a href="{{ root }}/" class="{% if path == '/' %}active{% endif %}">{{ t("Player") }}</a>
+      {% if user %}
+        <a href="{{ root }}/admin" class="{% if path == '/admin' or path.startswith('/admin/stations') %}active{% endif %}">{{ t("Stations") }}</a>
+        <a href="{{ root }}/admin/settings" class="{% if path.startswith('/admin/settings') %}active{% endif %}">{{ t("Settings") }}</a>
+      {% endif %}
+    </nav>
+    <div class="topbar-right">
+      <button type="button" class="icon-btn" id="open-settings" aria-label="{{ t('Appearance and language') }}" title="{{ t('Appearance and language') }}">{{ mdi("settings") }}</button>
+      {% if user %}
+        <form method="post" action="{{ root }}/logout" class="inline-form">
+          <input type="hidden" name="_csrf" value="{{ csrf }}">
+          <button type="submit" class="icon-btn" aria-label="{{ t('Sign out') }}" title="{{ t('Sign out') }}">{{ mdi("logout") }}</button>
+        </form>
+      {% else %}
+        <a class="btn-ghost" href="{{ root }}/login">{{ mdi("login") }} <span>{{ t("Sign in") }}</span></a>
+      {% endif %}
+    </div>
+  </header>
+
+  <main id="main" class="container" tabindex="-1">
+    {% if flashes %}
+      <div class="flashes" role="status">
+        {% for item in flashes %}
+          <div class="flash flash-{{ item.category }}">{{ item.message }}</div>
+        {% endfor %}
+      </div>
+    {% endif %}
+    {% block content %}{% endblock %}
+  </main>
+
+  <footer class="footer">
+    <span class="footer-version">Podcast Radio {{ app_version }}</span>
+    {% set notice = update_notice() %}
+    {% if notice %}
+      <span class="footer-update update-hint" data-update-version="{{ notice.version }}">
+        <span class="update-dot"></span>
+        <span>{{ t("Version {version} is available.", version=notice.version) }}</span>
+        <a href="{{ notice.url }}" target="_blank" rel="noopener">{{ t("Release notes") }}</a>
+        <code>{{ notice.command }}</code>
+        <button type="button" class="icon-btn" id="dismiss-update" aria-label="{{ t('Dismiss') }}" title="{{ t('Dismiss') }}">{{ mdi("close") }}</button>
+      </span>
+    {% endif %}
+    <span class="footer-links">
+      <a href="{{ repository_url }}" target="_blank" rel="noopener">GitHub</a>
+    </span>
+  </footer>
+
+  <dialog id="settings-dialog" class="sheet" aria-labelledby="settings-dialog-title">
+    <div class="sheet-head">
+      <h2 id="settings-dialog-title">{{ t("Appearance and language") }}</h2>
+      <button type="button" class="icon-btn" id="close-settings" aria-label="{{ t('Close') }}" title="{{ t('Close') }}">{{ mdi("close") }}</button>
+    </div>
+    <fieldset class="choice-group">
+      <legend>{{ t("Theme") }}</legend>
+      <label class="choice"><input type="radio" name="theme" value="auto"> {{ mdi("theme-auto") }} {{ t("Auto") }}</label>
+      <label class="choice"><input type="radio" name="theme" value="light"> {{ mdi("theme-light") }} {{ t("Light") }}</label>
+      <label class="choice"><input type="radio" name="theme" value="dark"> {{ mdi("theme-dark") }} {{ t("Dark") }}</label>
+    </fieldset>
+    <div class="field">
+      <label for="language-select">{{ t("Language") }}</label>
+      <select id="language-select">
+        {% for code, label in languages.items() %}
+          <option value="{{ code }}" {% if code == lang %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+  </dialog>
+
+  <script type="application/json" id="i18n-data">{{ js_messages()|tojson }}</script>
+  <script src="{{ root }}/static/app.js"></script>
+</body>
+</html>

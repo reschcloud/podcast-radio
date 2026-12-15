@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block content %}
+  <section class="card narrow-card">
+    <h1>{{ title }}</h1>
+    <p>{{ message }}</p>
+    <form method="post" action="{{ root }}{{ action }}" class="form">
+      <input type="hidden" name="_csrf" value="{{ csrf }}">
+      <input type="hidden" name="confirmed" value="1">
+      <div class="form-actions">
+        <button type="submit" class="{% if danger %}btn-danger{% else %}btn{% endif %}">{{ button }}</button>
+        <a class="btn-ghost" href="{{ root }}{{ cancel }}">{{ t("Cancel") }}</a>
+      </div>
+    </form>
+  </section>
+{% endblock %}

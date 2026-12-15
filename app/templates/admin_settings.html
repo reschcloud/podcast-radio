@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+{% block content %}
+  <h1 class="page-title">{{ t("Settings") }}</h1>
+
+  <section class="card settings-section">
+    <h2>{{ t("Updates") }}</h2>
+    <p>{{ t("Installed version: {version}", version=app_version) }}</p>
+    {% if latest_version %}
+      <p>{{ t("Version {version} is available.", version=latest_version.version) }}
+        <a href="{{ latest_version.url }}" target="_blank" rel="noopener">{{ t("Release notes") }}</a></p>
+      <p><code>{{ latest_version.command }}</code></p>
+    {% else %}
+      <p class="muted">{{ t("No newer version known.") }}</p>
+    {% endif %}
+    {% if update_checked_at %}
+      <p class="muted">{{ t("Last checked: {when}", when=update_checked_at|dt) }}</p>
+    {% endif %}
+    {% if not update_check_env %}
+      <div class="flash flash-warn">{{ t("The update check is switched off in .env (PODCAST_RADIO_UPDATE_CHECK=false).") }}</div>
+    {% else %}
+      <form method="post" action="{{ root }}/admin/settings/update-check" class="form">
+        <input type="hidden" name="_csrf" value="{{ csrf }}">
+        <label class="check">
+          <input type="checkbox" name="enabled" value="1" {% if update_check_enabled %}checked{% endif %}>
+          <span>{{ t("Check GitHub once a day for a new release") }}</span>
+        </label>
+        <div class="form-actions">
+          <button type="submit" class="btn">{{ t("Save") }}</button>
+        </div>
+      </form>
+      <form method="post" action="{{ root }}/admin/settings/check-update" class="inline-form">
+        <input type="hidden" name="_csrf" value="{{ csrf }}">
+        <button type="submit" class="btn-ghost">{{ mdi("refresh") }} {{ t("Check now") }}</button>
+      </form>
+    {% endif %}
+  </section>
+
+  <section class="card settings-section">
+    <h2>{{ t("Episodes and storage") }}</h2>
+    <form method="post" action="{{ root }}/admin/settings/episode-limit" class="form">
+      <input type="hidden" name="_csrf" value="{{ csrf }}">
+      <div class="field">
+        <label for="episode_limit">{{ t("Episodes per station") }}</label>
+        <input id="episode_limit" name="episode_limit" type="number" min="0" max="1000" step="1" value="{{ episode_limit }}" required>
+        <p class="hint">{{ t("Only the newest X episodes are kept per station; 0 means unlimited.") }}</p>
+        <p class="hint">{{ t("Changing the limit removes older episodes and their files immediately.") }}</p>
+      </div>
+      <div class="form-actions">
+        <button type="submit" class="btn">{{ t("Save") }}</button>
+      </div>
+    </form>
+    <dl class="info-grid">
+      <dt>{{ t("Bitrate") }}</dt><dd>{{ bitrate }} · {{ channels }} {{ t("channel(s)") }}</dd>
+      <dt>{{ t("Prebuffer") }}</dt><dd>{{ prebuffer_seconds }} s</dd>
+      <dt>{{ t("Feed refresh") }}</dt><dd>{{ refresh_minutes }} min</dd>
+      <dt>{{ t("Disk space") }}</dt>
+      <dd>{{ t("{free} free of {total}", free=human_bytes(disk_free), total=human_bytes(disk_total)) }}
+        <progress max="{{ disk_total }}" value="{{ disk_used }}" aria-label="{{ t('Disk space') }}"></progress>
+        {% if disk_free < min_free_mb * 1024 * 1024 %}
+          <div class="error-text">{{ t("Less than {mb} MB free – new downloads are paused.", mb=min_free_mb) }}</div>
+        {% endif %}
+        <p class="hint">{{ t("Free space is checked before and while downloading and transcoding.") }}</p>
+      </dd>
+    </dl>
+    <p class="muted">{{ t("Stream and storage limits are configured in .env.") }}</p>
+  </section>
+
+  <section class="card settings-section">
+    <h2>{{ t("Account") }}</h2>
+    <form method="post" action="{{ root }}/admin/settings/password" class="form">
+      <input type="hidden" name="_csrf" value="{{ csrf }}">
+      <div class="field">
+        <label for="current_password">{{ t("Current password") }}</label>
+        <input id="current_password" name="current_password" type="password" autocomplete="current-password" required>
+      </div>
+      <div class="field">
+        <label for="new_password">{{ t("New password") }}</label>
+        <input id="new_password" name="new_password" type="password" autocomplete="new-password" minlength="12" required>
+      </div>
+      <div class="field">
+        <label for="confirm_password">{{ t("Repeat new password") }}</label>
+        <input id="confirm_password" name="confirm_password" type="password" autocomplete="new-password" minlength="12" required>
+      </div>
+      <div class="form-actions">
+        <button type="submit" class="btn">{{ t("Change password") }}</button>
+      </div>
+    </form>
+  </section>
+{% endblock %}

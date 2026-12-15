@@ -1,0 +1,466 @@
+# SPDX-FileCopyrightText: 2026 Michael Resch
+# SPDX-License-Identifier: EUPL-1.2
+
+from __future__ import annotations
+
+import shutil
+from urllib.parse import urlsplit
+
+from fastapi import APIRouter, Depends, Form, Request
+from fastapi.responses import HTMLResponse
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from .. import appsettings, feeds, updatecheck
+from ..config import get_settings
+from ..db import get_db
+from ..i18n import t
+from ..mix import sync_mix_station
+from ..models import Episode, Station, User, utcnow
+from ..security import hash_password, verify_password
+from ..util import human_bytes, slugify, valid_slug
+from ..worker import worker
+from .common import (
+    flash,
+    form_bool,
+    redirect_to,
+    render,
+    verify_csrf,
+)
+
+router = APIRouter(prefix="/admin")
+
+
+def _station_dict(station: Station) -> dict:
+    episodes = station.episodes
+    counts: dict[str, int] = {}
+    for episode in episodes:
+        counts[episode.status] = counts.get(episode.status, 0) + 1
+    return {
+        "id": station.id,
+        "slug": station.slug,
+        "title": station.title,
+        "feed_url": station.feed_url,
+        "description": station.description,
+        "enabled": station.enabled,
+        "last_refresh_at": station.last_refresh_at,
+        "last_error": station.last_error,
+        "counts": counts,
+        "total": len(episodes),
+        "ready": counts.get("ready", 0),
+        "pending": counts.get("pending", 0) + counts.get("downloading", 0),
+        "failed": counts.get("failed", 0),
+    }
+
+
+def _validate_station_form(
+    db: Session,
+    *,
+    title: str,
+    feed_url: str,
+    slug: str,
+    exclude_id: int | None = None,
+) -> tuple[dict[str, str], str, str, str]:
+    errors: dict[str, str] = {}
+    title = title.strip()
+    feed_url = feed_url.strip()
+    slug = slug.strip().lower()
+    if not title:
+        errors["title"] = t("Enter a title.")
+    elif len(title) > 200:
+        errors["title"] = t("Use at most 200 characters.")
+    if not feed_url:
+        errors["feed_url"] = t("Enter a feed URL.")
+    else:
+        parts = urlsplit(feed_url)
+        if parts.scheme not in ("http", "https") or not parts.netloc:
+            errors["feed_url"] = t("The feed URL must start with http:// or https://.")
+        elif len(feed_url) > 2000:
+            errors["feed_url"] = t("Use at most 2000 characters.")
+    if not slug:
+        slug = slugify(title) if title else ""
+    if slug and not valid_slug(slug):
+        errors["slug"] = t("Use only lowercase letters, digits and hyphens.")
+    if slug == "mix":
+        errors["slug"] = t("This slug is reserved for the Mix station.")
+    elif slug:
+        query = select(Station).where(Station.slug == slug)
+        if exclude_id is not None:
+            query = query.where(Station.id != exclude_id)
+        if db.scalar(query) is not None:
+            errors["slug"] = t("This slug is already used by another station.")
+    if not slug and "slug" not in errors:
+        errors["slug"] = t("Enter a slug.")
+    return errors, title, feed_url, slug
+
+
+@router.get("", response_class=HTMLResponse)
+def station_list(request: Request, db: Session = Depends(get_db)):
+    stations = db.scalars(
+        select(Station).where(Station.is_mix.is_(False)).order_by(Station.title)
+    ).all()
+    free_mb = feeds.disk_free_mb()
+    min_free_mb = get_settings().min_free_mb
+    return render(
+        request,
+        "admin_stations.html",
+        title=t("Stations"),
+        stations=[_station_dict(station) for station in stations],
+        disk_free_mb=free_mb,
+        min_free_mb=min_free_mb,
+        disk_low=free_mb < min_free_mb,
+    )
+
+
+@router.get("/stations/new", response_class=HTMLResponse)
+def station_new(request: Request):
+    return render(
+        request,
+        "station_form.html",
+        title=t("Add station"),
+        form={"title": "", "feed_url": "", "slug": "", "enabled": True},
+        errors={},
+        station_id=None,
+    )
+
+
+@router.post("/stations/new")
+def station_create(
+    request: Request,
+    title: str = Form(""),
+    feed_url: str = Form(""),
+    slug: str = Form(""),
+    enabled: str = Form(""),
+    csrf_token: str = Form("", alias="_csrf"),
+    db: Session = Depends(get_db),
+):
+    verify_csrf(request, {"_csrf": csrf_token})
+    is_enabled = form_bool({"enabled": enabled}, "enabled")
+    errors, title, feed_url, slug = _validate_station_form(
+        db, title=title, feed_url=feed_url, slug=slug
+    )
+    if errors:
+        form = {"title": title, "feed_url": feed_url, "slug": slug, "enabled": is_enabled}
+        return render(
+            request,
+            "station_form.html",
+            title=t("Add station"),
+            form=form,
+            errors=errors,
+            station_id=None,
+            status_code=400,
+        )
+    station = Station(title=title, feed_url=feed_url, slug=slug, enabled=is_enabled)
+    db.add(station)
+    db.commit()
+    sync_mix_station(db)
+    worker.wake()
+    flash(request, t("Station added. The feed is fetched in the background."))
+    return redirect_to(request, f"/admin/stations/{station.id}")
+
+
+@router.get("/stations/{station_id}/edit", response_class=HTMLResponse)
+def station_edit_page(station_id: int, request: Request, db: Session = Depends(get_db)):
+    station = db.get(Station, station_id)
+    if station is None or station.is_mix:
+        return render(
+            request,
+            "error.html",
+            title=t("Not found"),
+            message=t("The page or the item does not exist."),
+            status_code=404,
+        )
+    return render(
+        request,
+        "station_form.html",
+        title=t("Edit station"),
+        form={
+            "title": station.title,
+            "feed_url": station.feed_url,
+            "slug": station.slug,
+            "enabled": station.enabled,
+        },
+        errors={},
+        station_id=station.id,
+    )
+
+
+@router.post("/stations/{station_id}/edit")
+def station_edit(
+    station_id: int,
+    request: Request,
+    title: str = Form(""),
+    feed_url: str = Form(""),
+    slug: str = Form(""),
+    enabled: str = Form(""),
+    csrf_token: str = Form("", alias="_csrf"),
+    db: Session = Depends(get_db),
+):
+    verify_csrf(request, {"_csrf": csrf_token})
+    station = db.get(Station, station_id)
+    if station is None or station.is_mix:
+        return render(
+            request,
+            "error.html",
+            title=t("Not found"),
+            message=t("The page or the item does not exist."),
+            status_code=404,
+        )
+    is_enabled = form_bool({"enabled": enabled}, "enabled")
+    errors, title, feed_url, slug = _validate_station_form(
+        db, title=title, feed_url=feed_url, slug=slug, exclude_id=station_id
+    )
+    if errors:
+        return render(
+            request,
+            "station_form.html",
+            title=t("Edit station"),
+            form={"title": title, "feed_url": feed_url, "slug": slug, "enabled": is_enabled},
+            errors=errors,
+            station_id=station.id,
+            status_code=400,
+        )
+    feed_changed = station.feed_url != feed_url
+    station.title = title
+    station.feed_url = feed_url
+    station.slug = slug
+    station.enabled = is_enabled
+    if feed_changed:
+        station.last_refresh_at = None
+        station.last_error = ""
+    station.updated_at = utcnow()
+    db.commit()
+    sync_mix_station(db)
+    worker.wake()
+    flash(request, t("Station saved."))
+    return redirect_to(request, f"/admin/stations/{station.id}")
+
+
+@router.get("/stations/{station_id}", response_class=HTMLResponse)
+def station_detail(station_id: int, request: Request, db: Session = Depends(get_db)):
+    station = db.get(Station, station_id)
+    if station is None or station.is_mix:
+        return render(
+            request,
+            "error.html",
+            title=t("Not found"),
+            message=t("The page or the item does not exist."),
+            status_code=404,
+        )
+    episodes = db.scalars(
+        select(Episode)
+        .where(Episode.station_id == station_id)
+        .order_by(Episode.published_at.desc().nulls_last(), Episode.id.desc())
+    ).all()
+    return render(
+        request,
+        "station_detail.html",
+        title=station.title,
+        station=_station_dict(station),
+        episodes=episodes,
+    )
+
+
+@router.post("/stations/{station_id}/refresh")
+def station_refresh(
+    station_id: int,
+    request: Request,
+    csrf_token: str = Form("", alias="_csrf"),
+    db: Session = Depends(get_db),
+):
+    verify_csrf(request, {"_csrf": csrf_token})
+    station = db.get(Station, station_id)
+    if station is None or station.is_mix:
+        return render(
+            request,
+            "error.html",
+            title=t("Not found"),
+            message=t("The page or the item does not exist."),
+            status_code=404,
+        )
+    try:
+        added = feeds.refresh_station(station_id)
+        flash(request, t("Feed refreshed: {n} new episode(s).", n=added))
+    except Exception as exc:
+        flash(request, t("Feed refresh failed: {error}", error=str(exc)[:300]), "error")
+    worker.wake()
+    return redirect_to(request, f"/admin/stations/{station_id}")
+
+
+@router.post("/stations/{station_id}/retry")
+def station_retry(
+    station_id: int,
+    request: Request,
+    csrf_token: str = Form("", alias="_csrf"),
+    db: Session = Depends(get_db),
+):
+    verify_csrf(request, {"_csrf": csrf_token})
+    station = db.get(Station, station_id)
+    if station is None or station.is_mix:
+        return render(
+            request,
+            "error.html",
+            title=t("Not found"),
+            message=t("The page or the item does not exist."),
+            status_code=404,
+        )
+    failed = db.scalars(
+        select(Episode).where(Episode.station_id == station_id, Episode.status == "failed")
+    ).all()
+    for episode in failed:
+        episode.status = "pending"
+        episode.error = ""
+    db.commit()
+    worker.wake()
+    flash(request, t("Marked {n} episode(s) for a new download.", n=len(failed)))
+    return redirect_to(request, f"/admin/stations/{station_id}")
+
+
+@router.post("/stations/{station_id}/delete")
+def station_delete(
+    station_id: int,
+    request: Request,
+    confirmed: str = Form(""),
+    csrf_token: str = Form("", alias="_csrf"),
+    db: Session = Depends(get_db),
+):
+    verify_csrf(request, {"_csrf": csrf_token})
+    station = db.get(Station, station_id)
+    if station is None or station.is_mix:
+        return render(
+            request,
+            "error.html",
+            title=t("Not found"),
+            message=t("The page or the item does not exist."),
+            status_code=404,
+        )
+    if not form_bool({"confirmed": confirmed}, "confirmed"):
+        return render(
+            request,
+            "confirm.html",
+            title=t("Delete station"),
+            message=t(
+                "Delete {title} with all downloaded episodes?",
+                title=station.title,
+            ),
+            button=t("Delete station"),
+            action=f"/admin/stations/{station.id}/delete",
+            cancel=f"/admin/stations/{station.id}",
+            danger=True,
+        )
+    title = station.title
+    feeds.remove_station_media(station_id)
+    db.delete(station)
+    db.commit()
+    sync_mix_station(db)
+    flash(request, t("Deleted {title}.", title=title))
+    return redirect_to(request, "/admin")
+
+
+@router.get("/settings", response_class=HTMLResponse)
+def settings_page(request: Request, db: Session = Depends(get_db)):
+    settings = get_settings()
+    usage = shutil.disk_usage(settings.data_dir)
+    return render(
+        request,
+        "admin_settings.html",
+        title=t("Settings"),
+        update_check_enabled=updatecheck.ui_enabled(),
+        update_check_env=updatecheck.env_enabled(),
+        latest_version=updatecheck.notice(),
+        update_checked_at=updatecheck.checked_at(),
+        disk_total=usage.total,
+        disk_free=usage.free,
+        disk_used=usage.used,
+        min_free_mb=settings.min_free_mb,
+        episode_limit=appsettings.get_int(db, "episode_limit", 20),
+        bitrate=settings.bitrate,
+        channels=settings.channels,
+        prebuffer_seconds=settings.prebuffer_seconds,
+        refresh_minutes=settings.refresh_minutes,
+        human_bytes=human_bytes,
+    )
+
+
+@router.post("/settings/update-check")
+def settings_update_check(
+    request: Request,
+    enabled: str = Form(""),
+    csrf_token: str = Form("", alias="_csrf"),
+    db: Session = Depends(get_db),
+):
+    verify_csrf(request, {"_csrf": csrf_token})
+    updatecheck.set_ui_enabled(db, form_bool({"enabled": enabled}, "enabled"))
+    flash(request, t("Settings saved."))
+    return redirect_to(request, "/admin/settings")
+
+
+@router.post("/settings/episode-limit")
+def settings_episode_limit(
+    request: Request,
+    episode_limit: str = Form(""),
+    csrf_token: str = Form("", alias="_csrf"),
+    db: Session = Depends(get_db),
+):
+    verify_csrf(request, {"_csrf": csrf_token})
+    try:
+        limit = int(episode_limit.strip())
+    except ValueError:
+        limit = -1
+    if not 0 <= limit <= 1000:
+        flash(request, t("The episode limit must be a number between 0 and 1000."), "error")
+        return redirect_to(request, "/admin/settings")
+    appsettings.set_setting(db, "episode_limit", str(limit))
+    db.commit()
+    removed = feeds.enforce_episode_limits(limit)
+    worker.wake()
+    flash(request, t("Settings saved. {n} old episode(s) removed.", n=removed))
+    return redirect_to(request, "/admin/settings")
+
+
+@router.post("/settings/check-update")
+def settings_check_update(request: Request, csrf_token: str = Form("", alias="_csrf")):
+    verify_csrf(request, {"_csrf": csrf_token})
+    result = updatecheck.check_for_update(force=True)
+    if result == "disabled":
+        flash(request, t("Update check is switched off."), "warn")
+    elif result == "failed":
+        flash(request, t("Could not reach GitHub. Try again later."), "error")
+    elif result == "available":
+        notice = updatecheck.notice()
+        version = notice.version if notice else "?"
+        flash(request, t("Version {version} is available.", version=version))
+    else:
+        flash(request, t("You are running the latest version."))
+    return redirect_to(request, "/admin/settings")
+
+
+@router.post("/settings/password")
+def settings_password(
+    request: Request,
+    current_password: str = Form(""),
+    new_password: str = Form(""),
+    confirm_password: str = Form(""),
+    csrf_token: str = Form("", alias="_csrf"),
+    db: Session = Depends(get_db),
+):
+    verify_csrf(request, {"_csrf": csrf_token})
+    current_user = getattr(request.state, "user", None)
+    user = db.get(User, current_user.id) if current_user is not None else None
+    errors: list[str] = []
+    if user is None or not verify_password(current_password, user.password_hash):
+        errors.append(t("The current password is wrong."))
+    if len(new_password) < 12:
+        errors.append(t("The new password must have at least 12 characters."))
+    if new_password != confirm_password:
+        errors.append(t("The new passwords do not match."))
+    if errors or user is None:
+        for error in errors:
+            flash(request, error, "error")
+        return redirect_to(request, "/admin/settings")
+    user.password_hash = hash_password(new_password)
+    user.updated_at = utcnow()
+    db.commit()
+    request.session.clear()
+    flash(request, t("Password changed. Sign in again."))
+    return redirect_to(request, "/login")

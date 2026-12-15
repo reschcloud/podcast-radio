@@ -1,0 +1,167 @@
+# SPDX-FileCopyrightText: 2026 Michael Resch
+# SPDX-License-Identifier: EUPL-1.2
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+
+import httpx
+from sqlalchemy import select
+
+from app import appsettings, feeds, playback
+from app.config import get_settings
+from app.db import SessionLocal
+from app.mix import sync_mix_station
+from app.models import Episode, Station
+
+
+def _rss(entries: list[tuple[str, str, str]], generator: str = "Podcast") -> bytes:
+    items = "".join(
+        f"<item><title>{title}</title><guid>{guid}</guid>"
+        f"<pubDate>{date}</pubDate>"
+        f'<enclosure url="https://example.org/{guid}.mp3" type="audio/mpeg"/></item>'
+        for guid, title, date in entries
+    )
+    return (
+        '<?xml version="1.0"?><rss version="2.0"><channel>'
+        f"<title>Limit Podcast</title><description>Test</description>"
+        f"<generator>{generator}</generator>{items}</channel></rss>"
+    ).encode()
+
+
+def _add_ready_episode(
+    db, station_id: int, guid: str, published: datetime, payload: bytes, folder
+) -> Episode:
+    folder.mkdir(parents=True, exist_ok=True)
+    filename = f"{guid}.mp3"
+    (folder / filename).write_bytes(payload)
+    episode = Episode(
+        station_id=station_id,
+        guid=guid,
+        title=guid,
+        published_at=published,
+        source_url=f"https://example.org/{guid}.mp3",
+        filename=filename,
+        status="ready",
+        duration_seconds=10.0,
+        size_bytes=len(payload),
+    )
+    db.add(episode)
+    db.flush()
+    return episode
+
+
+def test_episode_limit_applies_on_refresh_and_prunes_files(isolated):
+    settings = get_settings()
+    with SessionLocal() as db:
+        station = Station(slug="limit", title="Limit", feed_url="https://example.org/feed.xml")
+        db.add(station)
+        db.commit()
+        station_id = station.id
+
+    entries = [
+        ("old", "Old", "Mon, 01 Jan 2024 10:00:00 GMT"),
+        ("mid", "Mid", "Tue, 02 Jan 2024 10:00:00 GMT"),
+        ("new", "New", "Wed, 03 Jan 2024 10:00:00 GMT"),
+    ]
+    with httpx.Client(
+        transport=httpx.MockTransport(lambda request: httpx.Response(200, content=_rss(entries)))
+    ) as client:
+        with SessionLocal() as db:
+            appsettings.set_setting(db, "episode_limit", "1")
+            db.commit()
+        feeds.refresh_station(station_id, client=client)
+    with SessionLocal() as db:
+        episodes = db.scalars(select(Episode).where(Episode.station_id == station_id)).all()
+        assert [episode.guid for episode in episodes] == ["new"]
+        assert episodes[0].status == "pending"
+
+    # Ready episodes and their files beyond the limit are removed immediately.
+    folder = settings.media_dir / str(station_id)
+    with SessionLocal() as db:
+        station = db.get(Station, station_id)
+        assert station is not None
+        for episode in list(station.episodes):
+            db.delete(episode)
+        db.commit()
+        base = datetime(2024, 1, 1, tzinfo=UTC)
+        old_ep = _add_ready_episode(db, station_id, "a", base, b"a" * 100, folder)
+        mid_ep = _add_ready_episode(db, station_id, "b", base.replace(day=2), b"b" * 100, folder)
+        new_ep = _add_ready_episode(db, station_id, "c", base.replace(day=3), b"c" * 100, folder)
+        db.commit()
+        old_id, mid_id, new_id = old_ep.id, mid_ep.id, new_ep.id
+        old_file = folder / "a.mp3"
+    assert old_file.exists()
+    with SessionLocal() as db:
+        appsettings.set_setting(db, "episode_limit", "2")
+        db.commit()
+    removed = feeds.enforce_episode_limits()
+    assert removed == 1
+    assert not old_file.exists()
+    with SessionLocal() as db:
+        ids = set(db.scalars(select(Episode.id)).all())
+        assert old_id not in ids
+        assert mid_id in ids and new_id in ids
+
+
+def test_storage_guard_keeps_episode_pending(isolated, monkeypatch):
+    with SessionLocal() as db:
+        station = Station(slug="disk", title="Disk", feed_url="https://example.org/feed.xml")
+        db.add(station)
+        db.flush()
+        episode = Episode(
+            station_id=station.id,
+            guid="disk-1",
+            title="Waiting",
+            source_url="https://example.org/1.mp3",
+            status="pending",
+        )
+        db.add(episode)
+        db.commit()
+        episode_id = episode.id
+    monkeypatch.setattr(feeds, "disk_free_mb", lambda settings=None: 1)
+    assert feeds.process_pending() == 0
+    with SessionLocal() as db:
+        episode = db.get(Episode, episode_id)
+        assert episode is not None
+        assert episode.status == "pending"
+
+
+def test_mix_station_exists_only_with_multiple_enabled_stations(isolated, client):
+    settings = get_settings()
+    with SessionLocal() as db:
+        first = Station(slug="first", title="First", feed_url="https://example.org/1.xml")
+        second = Station(slug="second", title="Second", feed_url="https://example.org/2.xml")
+        db.add_all([first, second])
+        db.flush()
+        folder1 = settings.media_dir / str(first.id)
+        folder2 = settings.media_dir / str(second.id)
+        base = datetime(2024, 1, 1, tzinfo=UTC)
+        ep1 = _add_ready_episode(db, first.id, "one", base, b"x" * 100, folder1)
+        ep2 = _add_ready_episode(db, second.id, "two", base, b"y" * 100, folder2)
+        db.commit()
+        first_id, second_id = first.id, second.id
+        ep_ids = {ep1.id, ep2.id}
+        assert sync_mix_station(db) is not None
+        mix = db.scalar(select(Station).where(Station.is_mix.is_(True)))
+        assert mix is not None
+        mix_id = mix.id
+
+    live = playback.resolve_live(mix_id, datetime(2026, 1, 1, 12, tzinfo=UTC))
+    assert live is not None
+    assert set(live.playlist) == ep_ids
+    page = client.get("/")
+    assert page.status_code == 200
+    assert "Mix" in page.text
+    assert "/stream/mix.mp3" in page.text
+
+    with SessionLocal() as db:
+        station = db.get(Station, second_id)
+        assert station is not None
+        station.enabled = False
+        first = db.get(Station, first_id)
+        assert first is not None
+        db.commit()
+        assert sync_mix_station(db) is None
+    assert client.get("/stream/mix.mp3").status_code == 404
+    assert "/stream/mix.mp3" not in client.get("/").text

@@ -1,0 +1,26 @@
+# SPDX-FileCopyrightText: 2026 Michael Resch
+# SPDX-License-Identifier: EUPL-1.2
+
+[project]
+name = "podcast-radio"
+version = "0.1.0"
+description = "Self-hosted podcast radio with a web GUI"
+requires-python = ">=3.12"
+license = "EUPL-1.2"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+ignore = ["B008"]
+
+[tool.ruff.lint.per-file-ignores]
+"app/migrations/versions/*" = ["E501", "I001"]
+"app/icons_mdi.py" = ["E501"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+addopts = "-ra"

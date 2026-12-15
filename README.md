@@ -1,0 +1,233 @@
+# Podcast Radio
+
+Self-hosted web radio that downloads podcast episodes and streams each podcast as its own
+always-on station, with a browser player and a web GUI for managing the stations.
+
+![Podcast Radio player](docs/screenshots/main.png)
+
+## Quickstart
+
+You need a Linux server (amd64 or arm64) with Docker and the Compose plugin. If Docker is
+missing, the script offers to install it.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/reschcloud/podcast-radio/main/setup.sh | sh
+```
+
+The script creates the folder `podcast-radio`, generates `.env` with a random secret,
+starts the latest release and prints the one-time admin password. Open
+`http://127.0.0.1:8000` on the server (set `PODCAST_RADIO_BIND=0.0.0.0` in `.env` and run
+`docker compose up -d` to reach it from other devices, or use a reverse proxy), sign in with
+`admin` and the printed password, then add your first podcast under **Stations → Add
+station**. The password is shown only once; change it under **Settings → Account** or reset
+it with `docker compose exec app setpriv --reuid=1000 --regid=1000 --clear-groups python -m app.cli set-password admin`.
+
+**Update** – in the installation folder: `./setup.sh update` (details: [Update](#update)).
+
+**Uninstall** – in the installation folder: `./setup.sh uninstall`. It stops and removes the
+app and asks before it deletes `data/`, `.env` and `backups/`; then delete the folder.
+
+## Update
+
+In the installation folder:
+
+```sh
+./setup.sh update
+```
+
+The app checks once a day whether a new release exists and shows it next to the version
+number. Before an update, `setup.sh` shows the upgrade notes and makes a backup; if
+something goes wrong, `./setup.sh rollback` returns to the previous version and its data.
+
+## Features
+
+- **Stations as podcasts:** add any RSS/Atom feed with audio enclosures; feeds are refreshed
+  periodically and new episodes are downloaded automatically, including WordPress feed
+  pagination (`?paged=N`).
+- **Manage in the browser:** enable/disable, edit, refresh, retry failed downloads or delete
+  stations; see episode status, sizes, durations and last feed errors.
+- **Resilient live playback:** episodes are normalized to one constant-bitrate MP3 format
+  (default 96 kbps mono, configurable), the server sends a 30 s prebuffer burst at connect
+  and then stays in real time; the browser keeps the buffer and automatically reconnects at
+  the live position when the network drops.
+- **One live timeline per station:** every listener hears the same shuffled playlist and
+  position; reconnecting resumes where the station currently is.
+- **Episode limit:** in Settings you choose how many of the newest episodes are kept per
+  station (default 20, `0` = unlimited); older episodes and files are removed.
+- **Storage monitoring:** downloads and ffmpeg transcoding stop/pause before the data volume
+  falls below `PODCAST_RADIO_MIN_FREE_MB`; the GUI shows free space and warns when downloads
+  are paused.
+- **Mix station:** as soon as more than one station is enabled, a **Mix** station appears in
+  the player and shuffles all episodes across all enabled stations.
+- **No third-party resources in the browser**, German and English UI, dark/light/auto theme,
+  installable admin account kept in the local database.
+
+## Configuration
+
+All settings are in `.env`; [`.env.example`](.env.example) explains each one. After a
+change: `docker compose up -d`.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `PODCAST_RADIO_VERSION` | set by `setup.sh` | installed release |
+| `PODCAST_RADIO_BIND` | `127.0.0.1` | published address; `0.0.0.0` exposes the app directly |
+| `PODCAST_RADIO_PORT` | `8000` | published port |
+| `PODCAST_RADIO_UPDATE_CHECK` | `true` | daily check for new releases on GitHub |
+| `PODCAST_RADIO_SECRET_KEY` | generated | signs the session cookie |
+| `PODCAST_RADIO_BITRATE` | `96k` | MP3 bitrate of downloads and stream |
+| `PODCAST_RADIO_CHANNELS` | `1` | `1` mono or `2` stereo |
+| `PODCAST_RADIO_PREBUFFER_SECONDS` | `30` | burst buffer against poor networks |
+| `PODCAST_RADIO_REFRESH_MINUTES` | `60` | feed refresh interval |
+| `PODCAST_RADIO_MIN_FREE_MB` | `500` | reserve: pause downloads/transcoding below this free space |
+| `PODCAST_RADIO_COOKIE_SECURE` | `false` | `true` behind HTTPS/reverse proxy |
+| `TZ` | host timezone | time zone for logs and dates |
+
+## Operation
+
+### Commands
+
+```sh
+./setup.sh status          # containers, health, installed and latest version
+./setup.sh update [X.Y.Z]  # update to the latest or a given release
+./setup.sh rollback        # previous version and the data from before the last update
+./setup.sh backup          # backup of data/, .env and compose.yaml into backups/
+./setup.sh uninstall       # stop and remove the app; asks before deleting data
+./setup.sh help
+```
+
+Without the script:
+
+```sh
+# in .env: PODCAST_RADIO_VERSION=X.Y.Z
+docker compose pull && docker compose up -d
+```
+
+Local changes to the compose setup go into `compose.override.yaml`; updates never touch it.
+Data (SQLite database and downloaded episodes) lives under `./data`.
+
+### Reverse proxy and TLS
+
+Run the app behind a reverse proxy with a certificate and set
+`PODCAST_RADIO_COOKIE_SECURE=true` (and usually `PODCAST_RADIO_BIND=127.0.0.1`).
+The stream is an endless MP3 response, so buffering must be off and timeouts long enough.
+Keep the original `Host`/`X-Forwarded-Proto` headers so login cookies and HSTS work.
+
+Example for **Caddy**:
+
+```caddyfile
+radio.example.org {
+    reverse_proxy 127.0.0.1:8000
+}
+```
+
+Example for **nginx**:
+
+```nginx
+server {
+    listen 80;
+    server_name radio.example.org;
+    return 301 https://$host$request_uri;
+}
+
+server {
+    listen 443 ssl;
+    http2 on;  # nginx < 1.25.1: listen 443 ssl http2;
+    server_name radio.example.org;
+
+    ssl_certificate     /etc/letsencrypt/live/radio.example.org/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/radio.example.org/privkey.pem;
+
+    client_max_body_size 2m;
+
+    location / {
+        proxy_pass http://127.0.0.1:8000;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+
+        # Endless MP3 stream: no buffering, long timeouts (avoids audio hiccups).
+        proxy_buffering off;
+        proxy_cache off;
+        proxy_request_buffering off;
+        proxy_read_timeout 1h;
+        proxy_send_timeout 1h;
+    }
+}
+```
+
+Example for **Apache** (2.4, e.g. Debian/Ubuntu `sites-available/podcast-radio.conf`):
+
+```apache
+<VirtualHost *:80>
+    ServerName radio.example.org
+    RewriteEngine On
+    RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
+</VirtualHost>
+
+<VirtualHost *:443>
+    ServerName radio.example.org
+    SSLEngine on
+    SSLCertificateFile      /etc/letsencrypt/live/radio.example.org/fullchain.pem
+    SSLCertificateKeyFile   /etc/letsencrypt/live/radio.example.org/privkey.pem
+
+    ProxyPreserveHost On
+    RequestHeader set X-Forwarded-Proto "https"
+    ProxyTimeout 3600
+
+    # flushpackets avoids buffering the endless MP3 stream -> fewer playback hiccups.
+    ProxyPass / http://127.0.0.1:8000/ flushpackets=on
+    ProxyPassReverse / http://127.0.0.1:8000/
+</VirtualHost>
+```
+
+Enable the needed Apache modules and reload:
+`sudo a2enmod proxy proxy_http headers ssl rewrite && sudo systemctl reload apache2`.
+
+### Backup and restore
+
+`./setup.sh backup` writes `backups/<app>-<timestamp>.tar.gz` with `data/`, `.env` and
+`compose.yaml`. Copy it to another system as well. Restore on a new server: install, stop
+with `docker compose down`, unpack the archive in the installation folder, start with
+`docker compose up -d`.
+
+### Troubleshooting
+
+```sh
+docker compose ps
+docker compose logs --tail 100 app
+```
+
+- **No episodes appear:** open the station and press **Refresh now**; feed errors are shown
+  on the station page.
+- **Playback still stutters:** lower `PODCAST_RADIO_BITRATE` to `64k` (and keep
+  `PODCAST_RADIO_CHANNELS=1`), or raise `PODCAST_RADIO_PREBUFFER_SECONDS` to `60`.
+- **Disk full / downloads paused:** the storage guard pauses below
+  `PODCAST_RADIO_MIN_FREE_MB`; lower the episode limit in Settings or free space on the
+  data volume, then the pending episodes continue automatically.
+- **Forgot admin password:** run the `set-password` command shown in Quickstart; it prints a
+  new one-time password and signs out existing sessions.
+
+## Development
+
+Instructions for development and for coding agents are in [AGENTS.md](AGENTS.md),
+decisions with their reasons in [docs/adr/](docs/adr/README.md).
+
+```sh
+git clone https://github.com/reschcloud/podcast-radio.git
+cd podcast-radio
+python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
+PODCAST_RADIO_DATA_DIR=./data PODCAST_RADIO_SECRET_KEY=dev-secret-dev-secret-dev-secret-dev \
+  PODCAST_RADIO_WORKER_ENABLED=false PODCAST_RADIO_UPDATE_CHECK=false \
+  .venv/bin/uvicorn app.main:app --reload --port 8000
+```
+
+The container image includes `ffmpeg` for normalizing downloads. Tests:
+`.venv/bin/pytest`, `.venv/bin/ruff check .`, `.venv/bin/ruff format --check .`.
+
+## License
+
+Podcast Radio is licensed under the [European Union Public Licence 1.2](LICENSE)
+(EUPL-1.2). Third-party components and their licenses are listed in
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

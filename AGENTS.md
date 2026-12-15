@@ -1,0 +1,186 @@
+# AGENTS.md
+
+Instructions for coding agents working on Podcast Radio. This file is the single source of
+truth; `CLAUDE.md` only points here. Keep it current: when a command, an invariant or a
+convention changes, change it here in the same commit.
+
+Follows the reschcloud project standard 1.0
+(<https://github.com/reschcloud/project-template/blob/main/STANDARD.md>).
+
+## Overview
+
+Podcast Radio is a single-container self-hosted web radio: it subscribes to podcast RSS
+feeds, downloads and normalizes episodes, and streams each podcast as a continuous shuffled
+station with a browser player and a German/English admin GUI. One operator, small household
+installation.
+
+Stack: Python 3.12, FastAPI, Jinja2 (server-rendered, no frontend framework), SQLAlchemy 2 +
+SQLite + Alembic, ffmpeg/ffprobe, one Docker image from GHCR installed with `setup.sh`.
+
+## Commands
+
+```sh
+# setup (host dev)
+python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
+
+# verify: run all of these before finishing a change
+.venv/bin/pytest
+.venv/bin/ruff check .
+.venv/bin/ruff format --check .
+reuse lint
+shellcheck -s sh -S warning setup.sh scripts/*.sh
+
+# run locally (needs ffmpeg/ffprobe, worker off, HTTP on :8000)
+PODCAST_RADIO_DATA_DIR=./data PODCAST_RADIO_SECRET_KEY=dev-secret-dev-secret-dev-secret-dev \
+PODCAST_RADIO_WORKER_ENABLED=false PODCAST_RADIO_UPDATE_CHECK=false \
+.venv/bin/uvicorn app.main:app --reload --port 8000
+
+# migrations (also run automatically at startup)
+PODCAST_RADIO_DATA_DIR=./data PODCAST_RADIO_SECRET_KEY=dev-secret-dev-secret-dev-secret-dev \
+.venv/bin/alembic upgrade head
+PODCAST_RADIO_DATA_DIR=./data PODCAST_RADIO_SECRET_KEY=dev-secret-dev-secret-dev-secret-dev \
+.venv/bin/alembic check
+
+# create/reset the admin user (also works inside the container)
+PODCAST_RADIO_DATA_DIR=./data .venv/bin/python -m app.cli init-admin --if-missing
+PODCAST_RADIO_DATA_DIR=./data .venv/bin/python -m app.cli set-password admin
+
+# container: build and smoke test
+docker compose -f compose.yaml -f compose.dev.yaml up -d --build
+docker compose run --rm app pytest
+
+# release (see "Release")
+./scripts/release.sh X.Y.Z
+
+# GitHub settings: Dependabot alerts and security updates, secret scanning and push
+# protection must be on (--check to verify)
+./scripts/github-settings.sh
+```
+
+## Architecture
+
+- `app/main.py` – app factory, session middleware, login protection for `/admin`, security
+  headers (strict CSP), `/healthz`; starts the single background worker thread.
+- `app/models.py` + `app/migrations/` – SQLite schema: stations, episodes, per-station
+  playback state (`station_states`), admin users, key/value settings. Schema changes only
+  through Alembic migrations.
+- `app/feeds.py` – feed fetching (WordPress pagination `?paged=N`), feed parsing, download
+  queue, ffmpeg transcoding to one constant-bitrate MP3, ffprobe duration probing.
+- `app/playback.py` – one persistent shuffled live timeline per station and the paced MP3
+  stream generator with initial prebuffer burst.
+- `app/worker.py` – single background thread: due feed refreshes, pending downloads, daily
+  update check.
+- `app/web/` – routers (`player.py` public player + stream, `auth.py` login/logout,
+  `admin.py` station/settings management) and `common.py` template helpers; templates in
+  `app/templates/`, static JS/CSS in `app/static/`.
+- `app/i18n.py` + `app/locales/de.json` – English message IDs, German catalog.
+  `tests/test_i18n.py` fails on missing, unused or placeholder-mismatched entries.
+- `app/updatecheck.py` – daily GitHub release check; `app/security.py` – scrypt passwords,
+  session key derivation; `app/cli.py` – admin creation/password reset.
+- `setup.sh` – install/update/rollback/backup/uninstall for operators (ADR 0003).
+
+## Invariants and pitfalls
+
+- **Exactly one Uvicorn worker.** The worker thread and playback state live in the process;
+  multiple workers would duplicate downloads and scheduling. `scripts/entrypoint.sh` passes
+  `--workers 1`; do not change that.
+- **Downloaded files are normalized.** Every ready episode is ffmpeg-encoded to the configured
+  `PODCAST_RADIO_BITRATE` / `PODCAST_RADIO_CHANNELS`, and playback maps elapsed time to byte
+  offsets using `duration_seconds`/`size_bytes`. Do not store untranscoded files as `ready`;
+  mixed codecs/bitrates break concatenation and offsets.
+- **Streaming resilience is intentional** (ADR 0006): `iter_stream` sends
+  `PODCAST_RADIO_PREBUFFER_SECONDS` immediately, then paces in real time; the JS player
+  reconnects on `error`/`ended`/long stall. `resolve_live` keeps one live timeline per
+  station via `StationState.playlist_json`, `position`, `started_at`; appending playlist
+  rounds never trims the front because running streams keep using their snapshot.
+- **WordPress feeds:** older episodes are behind `?paged=N`; past the last page WordPress can
+  return HTTP 404 with a valid empty RSS body, so feed parsing checks parsed content, not
+  HTTP status. Pagination is skipped automatically for non-WordPress feeds.
+- **Auth:** there is no fixed password in `.env`. First admin is created by
+  `python -m app.cli init-admin` (called by `setup.sh` hook after first healthy start and
+  printed once); passwords are scrypt hashes in SQLite. Sessions carry a fingerprint of the
+  password hash, so resetting the password signs everyone out. CLI must run as UID 1000
+  (`setpriv ...`), otherwise it creates root-owned DB files in `/data` that the app cannot
+  write later.
+- **CSRF:** every POST form includes `_csrf` from the session and routes call `verify_csrf`.
+  Destructive delete asks for `confirmed=1` via `confirm.html` when missing.
+- **Templates escape by default and CSP forbids inline JS/style.** Put JS in
+  `app/static/app.js`/`theme.js`; design tokens live in `app/static/style.css` (one text size,
+  one accent, flat surfaces, status colors only for state per DESIGN.md).
+- **Playback state is per station and persistent** across restarts; deleting a station must
+  remove `data/media/<station id>` too (`feeds.remove_station_media`).
+- **Storage guard:** free space in `data/` must stay above `PODCAST_RADIO_MIN_FREE_MB`.
+  `process_pending` skips downloads below it; `download_episode` re-checks during streaming
+  and `_transcode` kills ffmpeg when the reserve is crossed. A `StorageLowError` returns the
+  episode to `pending` (not `failed`) so it can resume automatically.
+- **Episode limit** (`settings.episode_limit`, default 20, 0 = unlimited) lives in the
+  `settings` table, is editable in Settings, and is enforced by
+  `feeds.enforce_episode_limits` / `feeds.enforce_station_limit` (newest by `published_at`
+  then id; older rows and media files are deleted). It runs after refresh, at worker start,
+  and when the setting is saved. `tests/test_features.py` covers it.
+- **Mix station** (`is_mix=True`, slug `mix`, reserved for normal stations) is created and
+  removed by `app/mix.py:sync_mix_station` based on the count of enabled normal stations
+  (>1). It has no episodes of its own: `playback.ready_ids` returns ready episodes of all
+  enabled normal stations for it. It is hidden from admin lists and all `/admin/stations/*`
+  routes must reject `station.is_mix`; `mix.py` has no feed/worker download.
+- **Accent colour** is intentionally warm orange-brown instead of DESIGN.md blue (ADR 0007);
+  keep the `--accent`/`--on-accent` contrast tokens in both themes.
+- **All persistent data lives under `./data`** (`/data` in the container), including SQLite,
+  media and pre-migration backups. `setup.sh update` archives all of `data/`.
+- **Never commit `.env`, secrets, `data/`, `backups/` or real personal data.** The repo is
+  public: no absolute or personal paths, user or server names in tracked files.
+- **Update check** follows STANDARD.md section 4: at most once a day, no request in a `dev`
+  build, `User-Agent: podcast-radio/<version>`, silent on errors, off via
+  `PODCAST_RADIO_UPDATE_CHECK=false` or the Settings switch.
+- **Third-party icons:** MDI 7.4.47 paths are generated by `scripts/mdi_icons.py` into
+  `app/icons_mdi.py`; add new names to `SYMBOLS` in `app/icons.py` and rerun the script, and
+  keep `THIRD_PARTY_NOTICES.md` and `REUSE.toml` in sync.
+
+## Tests
+
+- `pytest` covers feed pagination and parsing with `httpx.MockTransport`, station refresh
+  deduplication, download/transcode with a generated tone (skipped if ffmpeg is missing),
+  live timeline advance/playlist extension, stream start, web routes (login, CSRF, station
+  CRUD, confirmation page, password change), the update check and i18n catalog sync.
+- Tests set `PODCAST_RADIO_*` env in `tests/conftest.py` before importing app modules and
+  use a fresh temporary `data/` directory per test (engine/settings reset in fixtures).
+- Not tested automatically: real podcast feeds, real container build, `setup.sh` (test with
+  stubbed `docker`/`curl` when changing it).
+
+## Release
+
+- Write `docs/release-notes/vX.Y.Z.md` first (German, user's point of view, section
+  `## Beim Update beachten` / `## Upgrade notes`, "Nichts."/"None." if there are none), then run
+  `./scripts/release.sh X.Y.Z`. It updates `app/__init__.py` and `pyproject.toml`, commits,
+  tags and pushes.
+- The tag starts `.github/workflows/release.yml`; it publishes the multi-arch image first
+  and the GitHub release after it, because the update check and `setup.sh` trust
+  `releases/latest`.
+- Changes to `compose.yaml`, `.env.example` or `setup.sh` that need action from operators
+  go into the upgrade notes.
+
+## Architecture decisions
+
+ADRs live in [`docs/adr/`](docs/adr/README.md), template `docs/adr/template.md`.
+
+- Write an ADR when there were real alternatives or the reason is not obvious from the
+  code. Add it to the index in the same commit.
+- Accepted ADRs are not rewritten. A changed decision gets a new ADR; the old one gets
+  `Status: superseded by NNNN`.
+- Read the ADRs that touch an area before changing it.
+
+## Conventions
+
+- Language: code, comments, commit messages, this file and ADRs in English; GUI in German
+  and English (keep both dictionaries in sync); README and release notes in German.
+<!-- REUSE-IgnoreStart -->
+- Every new source file starts with
+  `SPDX-FileCopyrightText: 2026 Michael Resch` and
+  `SPDX-License-Identifier: EUPL-1.2`. Documentation (`*.md`), templates and files without
+  comment syntax are covered by `REUSE.toml`.
+<!-- REUSE-IgnoreEnd -->
+- New shipped third-party code (library, font, data set) goes into
+  `THIRD_PARTY_NOTICES.md` with version, license and location of the license text.
+- The browser loads nothing from third parties; the server fetches only feeds/podcast audio
+  and the update check and sends nothing that identifies the installation.
+- Do not change behavior described in an accepted ADR without writing a new ADR.
