@@ -137,5 +137,14 @@
   "Changing the limit removes older episodes and their files immediately.": "Eine Änderung des Limits entfernt ältere Folgen und ihre Dateien sofort.",
   "Free space is checked before and while downloading and transcoding.": "Der freie Speicher wird vor und während Download und Transkodierung geprüft.",
   "The episode limit must be a number between 0 and 1000.": "Das Folgen-Limit muss eine Zahl zwischen 0 und 1000 sein.",
-  "Settings saved. {n} old episode(s) removed.": "Einstellungen gespeichert. {n} alte Folge(n) entfernt."
+  "Settings saved. {n} old episode(s) removed.": "Einstellungen gespeichert. {n} alte Folge(n) entfernt.",
+  "Test URL": "URL testen",
+  "Testing URL…": "Teste URL…",
+  "The URL test failed.": "Der URL-Test ist fehlgeschlagen.",
+  "Could not load feed: {error}": "Feed konnte nicht geladen werden: {error}",
+  "No audio episodes found in this feed.": "In diesem Feed wurden keine Audio-Folgen gefunden.",
+  "Untitled feed": "Feed ohne Titel",
+  "Feed is valid: {title} ({n} episodes with audio).": "Feed ist gültig: {title} ({n} Folgen mit Audio).",
+  "Appearance": "Darstellung",
+  "The theme choice is saved in this browser.": "Die Design-Auswahl wird in diesem Browser gespeichert."
 }

@@ -66,6 +66,17 @@
   </section>
 
   <section class="card settings-section">
+    <h2>{{ t("Appearance") }}</h2>
+    <fieldset class="choice-group">
+      <legend>{{ t("Theme") }}</legend>
+      <label class="choice"><input type="radio" name="settings_theme" value="auto" data-theme-choice> {{ mdi("theme-auto") }} {{ t("Auto") }}</label>
+      <label class="choice"><input type="radio" name="settings_theme" value="light" data-theme-choice> {{ mdi("theme-light") }} {{ t("Light") }}</label>
+      <label class="choice"><input type="radio" name="settings_theme" value="dark" data-theme-choice> {{ mdi("theme-dark") }} {{ t("Dark") }}</label>
+    </fieldset>
+    <p class="hint">{{ t("The theme choice is saved in this browser.") }}</p>
+  </section>
+
+  <section class="card settings-section">
     <h2>{{ t("Account") }}</h2>
     <form method="post" action="{{ root }}/admin/settings/password" class="form">
       <input type="hidden" name="_csrf" value="{{ csrf }}">

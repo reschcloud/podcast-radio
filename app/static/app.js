@@ -20,7 +20,9 @@
   var dialog = document.getElementById("settings-dialog");
   var openButton = document.getElementById("open-settings");
   var closeButton = document.getElementById("close-settings");
-  var themeInputs = document.querySelectorAll('input[name="theme"]');
+  var themeInputs = document.querySelectorAll(
+    'input[name="theme"], input[data-theme-choice]'
+  );
   var languageSelect = document.getElementById("language-select");
   var THEME_KEY = "podcast-radio.theme";
   var LANGUAGE_COOKIE = "podcast-radio.lang";
@@ -64,15 +66,73 @@
       } catch (e) {
         /* storage blocked */
       }
+      markThemeInputs();
       if (window.podcastRadioApplyTheme) window.podcastRadioApplyTheme();
     });
   });
+  markThemeInputs();
   if (languageSelect) {
     languageSelect.addEventListener("change", function () {
       document.cookie =
         LANGUAGE_COOKIE + "=" + encodeURIComponent(languageSelect.value) +
         "; path=/; max-age=31536000; SameSite=Lax";
       window.location.reload();
+    });
+  }
+
+  // ------------------------------------------------------------ feed URL test
+  var testButton = document.getElementById("test-feed-url");
+  var feedUrlInput = document.getElementById("feed_url");
+  var feedTestResult = document.getElementById("feed-url-result");
+  if (testButton && feedUrlInput && feedTestResult) {
+    testButton.addEventListener("click", function () {
+      var url = feedUrlInput.value.trim();
+      var form = testButton.closest("form");
+      var csrfInput = form ? form.querySelector('input[name="_csrf"]') : null;
+      var body = new URLSearchParams();
+      body.set("feed_url", url);
+      if (csrfInput) body.set("_csrf", csrfInput.value);
+
+      function show(ok, message) {
+        feedTestResult.hidden = false;
+        feedTestResult.textContent = message;
+        feedTestResult.setAttribute("data-tone", ok ? "ok" : "error");
+      }
+
+      if (!url) {
+        show(false, tr("Enter a feed URL."));
+        feedUrlInput.focus();
+        return;
+      }
+      testButton.disabled = true;
+      feedTestResult.hidden = false;
+      feedTestResult.textContent = tr("Testing URL…");
+      feedTestResult.setAttribute("data-tone", "warn");
+      var endpoint = testButton.getAttribute("data-test-url") || "/admin/stations/test-url";
+      fetch(endpoint, {
+        method: "POST",
+        body: body,
+        credentials: "same-origin",
+        headers: { Accept: "application/json" },
+      })
+        .then(function (response) {
+          return response.json().then(function (data) {
+            return { ok: response.ok && data.ok, data: data };
+          });
+        })
+        .then(function (result) {
+          if (result.data && result.data.message) {
+            show(Boolean(result.ok || result.data.ok), result.data.message);
+          } else {
+            show(false, tr("The URL test failed."));
+          }
+        })
+        .catch(function () {
+          show(false, tr("The URL test failed."));
+        })
+        .finally(function () {
+          testButton.disabled = false;
+        });
     });
   }
 

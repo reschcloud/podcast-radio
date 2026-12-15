@@ -83,6 +83,8 @@ JS_MESSAGES: tuple[str, ...] = (
     "No episode available yet.",
     "This station has no downloaded episodes yet.",
     "Playback failed. Try another station.",
+    "Testing URL…",
+    "The URL test failed.",
 )
 
 

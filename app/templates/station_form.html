@@ -21,10 +21,15 @@
     </div>
     <div class="field">
       <label for="feed_url">{{ t("Feed URL") }}</label>
-      <input id="feed_url" name="feed_url" type="url" value="{{ form.feed_url }}" maxlength="2000" required
-             placeholder="https://example.org/feed/mp3"
-             {% if errors.feed_url %}aria-invalid="true" aria-describedby="err-feed"{% endif %}>
+      <div class="input-row">
+        <input id="feed_url" name="feed_url" type="url" value="{{ form.feed_url }}" maxlength="2000" required
+               placeholder="https://example.org/feed/mp3"
+               {% if errors.feed_url %}aria-invalid="true" aria-describedby="err-feed"{% endif %}>
+        <button type="button" class="btn-ghost" id="test-feed-url"
+                data-test-url="{{ root }}/admin/stations/test-url">{{ mdi("refresh") }} {{ t("Test URL") }}</button>
+      </div>
       {% if errors.feed_url %}<p class="field-error" id="err-feed">{{ errors.feed_url }}</p>{% endif %}
+      <p class="hint test-result" id="feed-url-result" role="status" aria-live="polite" hidden></p>
     </div>
     <div class="field">
       <label for="slug">{{ t("Slug (URL name)") }}</label>

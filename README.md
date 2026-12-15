@@ -45,7 +45,10 @@ something goes wrong, `./setup.sh rollback` returns to the previous version and 
   periodically and new episodes are downloaded automatically, including WordPress feed
   pagination (`?paged=N`).
 - **Manage in the browser:** enable/disable, edit, refresh, retry failed downloads or delete
-  stations; see episode status, sizes, durations and last feed errors.
+  stations; test a feed URL while adding or editing a station; see episode status, sizes,
+  durations and last feed errors.
+- **Appearance in Settings:** auto/light/dark theme switch directly on the Settings page
+  (and in the theme sheet).
 - **Resilient live playback:** episodes are normalized to one constant-bitrate MP3 format
   (default 96 kbps mono, configurable), the server sends a 30 s prebuffer burst at connect
   and then stays in real time; the browser keeps the buffer and automatically reconnects at

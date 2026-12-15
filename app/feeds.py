@@ -112,6 +112,12 @@ class FeedData:
     entries: list[FeedEntry]
 
 
+@dataclass(frozen=True)
+class FeedPreview:
+    title: str
+    entry_count: int
+
+
 def _headers() -> dict[str, str]:
     return {
         "User-Agent": USER_AGENT,
@@ -271,6 +277,22 @@ def fetch_feed(
             image_url=image_url,
             entries=entries,
         )
+    finally:
+        if owns_client:
+            client.close()
+
+
+def preview_feed(feed_url: str, *, client: httpx.Client | None = None) -> FeedPreview:
+    """Fetch only page 1 of a feed and count entries that have an audio enclosure."""
+    settings = get_settings()
+    owns_client = client is None
+    if client is None:
+        client = httpx.Client(follow_redirects=True, headers=_headers())
+    try:
+        _, parsed = _fetch_page(client, _with_page(feed_url, 1), settings.feed_timeout_seconds, 0.5)
+        title = str(parsed.feed.get("title") or "").strip()
+        count = sum(1 for raw in parsed.entries if _enclosure_url(raw))
+        return FeedPreview(title=title, entry_count=count)
     finally:
         if owns_client:
             client.close()

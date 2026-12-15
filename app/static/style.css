@@ -392,6 +392,12 @@ input[type="text"], input[type="url"], input[type="password"], select {
 input[aria-invalid="true"] { outline: 2px solid var(--err); }
 .field-error { color: var(--err-text); }
 .hint { color: var(--muted); }
+.input-row { display: flex; align-items: center; gap: 8px; }
+.input-row input { flex: 1; min-width: 0; }
+.test-result { margin-top: 2px; }
+.test-result[data-tone="ok"] { color: var(--ok-text); }
+.test-result[data-tone="error"] { color: var(--err-text); }
+.test-result[data-tone="warn"] { color: var(--warn-text); }
 .form-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .check {
   display: inline-flex;
@@ -461,6 +467,7 @@ progress { width: 100%; max-width: 320px; height: 8px; accent-color: var(--accen
   .container { padding: 8px 14px 30px; }
   .page-head { flex-direction: column; }
   .station-row { align-items: stretch; }
+  .input-row { flex-wrap: wrap; }
   .info-grid { grid-template-columns: 1fr; gap: 2px; }
   .info-grid dd { margin-bottom: 8px; }
   .stations { grid-template-columns: 1fr; }

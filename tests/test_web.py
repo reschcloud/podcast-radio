@@ -141,11 +141,64 @@ def test_login_and_station_management(client):
         assert db.scalar(select(Episode).where(Episode.station_id == station_id)) is None
 
 
+def test_feed_url_test_endpoint(client, monkeypatch):
+    _make_admin()
+    _login(client)
+    page = client.get("/admin/stations/new")
+    token = _csrf(page.text)
+    monkeypatch.setattr(
+        feeds, "preview_feed", lambda url: feeds.FeedPreview(title="Demo", entry_count=3)
+    )
+    ok = client.post(
+        "/admin/stations/test-url",
+        data={"_csrf": token, "feed_url": "https://example.org/feed.xml"},
+    )
+    assert ok.status_code == 200
+    data = ok.json()
+    assert data["ok"] is True
+    assert "Demo" in data["message"] and "3" in data["message"]
+
+    bad = client.post(
+        "/admin/stations/test-url",
+        data={"_csrf": token, "feed_url": "ftp://example.org/feed.xml"},
+    )
+    assert bad.status_code == 400
+    assert bad.json()["ok"] is False
+
+    monkeypatch.setattr(
+        feeds, "preview_feed", lambda url: feeds.FeedPreview(title="", entry_count=0)
+    )
+    empty = client.post(
+        "/admin/stations/test-url",
+        data={"_csrf": token, "feed_url": "https://example.org/empty.xml"},
+    )
+    assert empty.status_code == 200
+    assert empty.json()["ok"] is False
+
+    def fail(url):
+        raise feeds.FeedError("boom")
+
+    monkeypatch.setattr(feeds, "preview_feed", fail)
+    failed = client.post(
+        "/admin/stations/test-url",
+        data={"_csrf": token, "feed_url": "https://example.org/broken.xml"},
+    )
+    assert failed.status_code == 200
+    assert failed.json()["ok"] is False
+    assert "boom" in failed.json()["message"]
+
+    no_csrf = client.post(
+        "/admin/stations/test-url", data={"feed_url": "https://example.org/feed.xml"}
+    )
+    assert no_csrf.status_code == 403
+
+
 def test_settings_password_change_and_logout(client):
     _make_admin()
     _login(client)
     settings_page = client.get("/admin/settings")
     assert settings_page.status_code == 200
+    assert 'name="settings_theme"' in settings_page.text
     token = _csrf(settings_page.text)
 
     bad = client.post(

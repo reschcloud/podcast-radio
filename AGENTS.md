@@ -138,10 +138,11 @@ docker compose run --rm app pytest
 
 ## Tests
 
-- `pytest` covers feed pagination and parsing with `httpx.MockTransport`, station refresh
-  deduplication, download/transcode with a generated tone (skipped if ffmpeg is missing),
-  live timeline advance/playlist extension, stream start, web routes (login, CSRF, station
-  CRUD, confirmation page, password change), the update check and i18n catalog sync.
+- `pytest` covers feed pagination/parsing and `preview_feed` with `httpx.MockTransport`,
+  station refresh deduplication, download/transcode with a generated tone (skipped if ffmpeg
+  is missing), live timeline advance/playlist extension, stream start, web routes (login,
+  CSRF, station CRUD, feed URL test endpoint, confirmation page, password change), the
+  update check, episode limit/storage/mix features and i18n catalog sync.
 - Tests set `PODCAST_RADIO_*` env in `tests/conftest.py` before importing app modules and
   use a fresh temporary `data/` directory per test (engine/settings reset in fixtures).
 - Not tested automatically: real podcast feeds, real container build, `setup.sh` (test with

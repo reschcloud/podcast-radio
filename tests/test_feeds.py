@@ -70,6 +70,25 @@ def test_with_page_preserves_query():
     assert feeds._with_page("https://x.org/feed?paged=3", 1) == "https://x.org/feed"
 
 
+def test_preview_feed_counts_audio_entries():
+    rss = (
+        b'<?xml version="1.0"?><rss version="2.0"><channel>'
+        b"<title>Preview Podcast</title><description>Desc</description>"
+        b"<item><title>With audio</title><guid>a</guid>"
+        b'<enclosure url="https://example.org/a.mp3" type="audio/mpeg"/></item>'
+        b"<item><title>Without audio</title><guid>b</guid></item>"
+        b"</channel></rss>"
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=rss)
+
+    with _client(handler) as client:
+        preview = feeds.preview_feed("https://example.org/feed.xml", client=client)
+    assert preview.title == "Preview Podcast"
+    assert preview.entry_count == 1
+
+
 def test_refresh_station_adds_pending_episode_once(isolated):
     with SessionLocal() as db:
         station = Station(

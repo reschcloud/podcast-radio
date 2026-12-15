@@ -7,7 +7,7 @@ import shutil
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, Form, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -182,6 +182,53 @@ def station_edit_page(station_id: int, request: Request, db: Session = Depends(g
         },
         errors={},
         station_id=station.id,
+    )
+
+
+@router.post("/stations/test-url")
+def station_test_url(
+    request: Request,
+    feed_url: str = Form(""),
+    csrf_token: str = Form("", alias="_csrf"),
+):
+    verify_csrf(request, {"_csrf": csrf_token})
+    url = feed_url.strip()
+    if not url:
+        return JSONResponse({"ok": False, "message": t("Enter a feed URL.")}, status_code=400)
+    parts = urlsplit(url)
+    if parts.scheme not in ("http", "https") or not parts.netloc:
+        return JSONResponse(
+            {
+                "ok": False,
+                "message": t("The feed URL must start with http:// or https://."),
+            },
+            status_code=400,
+        )
+    if len(url) > 2000:
+        return JSONResponse(
+            {"ok": False, "message": t("Use at most 2000 characters.")}, status_code=400
+        )
+    try:
+        preview = feeds.preview_feed(url)
+    except Exception as exc:
+        return JSONResponse(
+            {
+                "ok": False,
+                "message": t("Could not load feed: {error}", error=str(exc)[:300]),
+            }
+        )
+    if preview.entry_count == 0:
+        return JSONResponse({"ok": False, "message": t("No audio episodes found in this feed.")})
+    title = preview.title or t("Untitled feed")
+    return JSONResponse(
+        {
+            "ok": True,
+            "message": t(
+                "Feed is valid: {title} ({n} episodes with audio).",
+                title=title,
+                n=preview.entry_count,
+            ),
+        }
     )
 
 
