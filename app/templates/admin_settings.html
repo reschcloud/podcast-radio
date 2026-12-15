@@ -39,6 +39,9 @@
         <button type="submit" class="btn">{{ t("Save") }}</button>
       </div>
     </form>
+  </section>
+
+  <section class="card settings-section">
     <dl class="info-grid settings-info">
       <dt>{{ t("Bitrate") }}</dt>
       <dd>{{ bitrate[:-1] }} kBit/s · {% if channels == 1 %}{{ t("Mono") }}{% else %}{{ t("Stereo") }}{% endif %}</dd>
