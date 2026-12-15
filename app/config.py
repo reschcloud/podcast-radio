@@ -37,7 +37,7 @@ class Settings(BaseSettings):
     channels: int = 1
     prebuffer_seconds: int = 30
     refresh_minutes: int = 60
-    min_free_mb: int = 500
+    min_free_mb: int = 100
     feed_timeout_seconds: int = 30
     download_timeout_seconds: int = 120
     worker_interval_seconds: int = 15

@@ -322,6 +322,12 @@ button:disabled, .btn:disabled {
   max-width: 480px;
   margin: 0 auto 16px;
 }
+.player-warning {
+  width: 100%;
+  max-width: 480px;
+  margin: 0 auto 14px;
+  text-align: center;
+}
 .station-wrap { position: relative; border-radius: var(--radius); }
 .station-wrap.active { z-index: 10; }
 .station-wrap.station-mix { margin-bottom: 20px; }

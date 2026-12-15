@@ -22,6 +22,7 @@ from .i18n import t
 from .mix import sync_mix_station
 from .models import User
 from .security import password_fingerprint, session_secret
+from .seed import seed_example_stations
 from .web import admin, auth, player
 from .web.common import render, request_path, root_path
 from .worker import worker
@@ -51,6 +52,7 @@ async def lifespan(app: FastAPI):
     run_migrations(settings)
     with SessionLocal() as db:
         appsettings.seed_defaults(db)
+        seed_example_stations(db)
         updatecheck.load_preferences(db)
         sync_mix_station(db)
     worker.start()

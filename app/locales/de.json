@@ -64,7 +64,6 @@
   "Feed refresh": "Feed-Aktualisierung",
   "Disk space": "Speicherplatz",
   "{free} free of {total}": "{free} frei von {total}",
-  "Less than {mb} MB free – new downloads are paused.": "Weniger als {mb} MB frei – neue Downloads sind pausiert.",
   "Current password": "Aktuelles Passwort",
   "New password": "Neues Passwort",
   "Repeat new password": "Neues Passwort wiederholen",

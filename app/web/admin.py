@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import shutil
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, Form, Request
@@ -99,15 +98,14 @@ def station_list(request: Request, db: Session = Depends(get_db)):
     stations = db.scalars(
         select(Station).where(Station.is_mix.is_(False)).order_by(Station.title)
     ).all()
-    free_mb = feeds.disk_free_mb()
-    min_free_mb = get_settings().min_free_mb
+    info = feeds.storage_info()
     return render(
         request,
         "admin_stations.html",
         title=t("Stations"),
         stations=[_station_dict(station) for station in stations],
-        disk_free_human=human_bytes(free_mb * 1024 * 1024),
-        disk_low=free_mb < min_free_mb,
+        disk_free_human=human_bytes(info.free_bytes),
+        disk_low=info.low,
     )
 
 
@@ -406,7 +404,7 @@ def station_delete(
 @router.get("/settings", response_class=HTMLResponse)
 def settings_page(request: Request, db: Session = Depends(get_db)):
     settings = get_settings()
-    usage = shutil.disk_usage(settings.data_dir)
+    info = feeds.storage_info(settings)
     return render(
         request,
         "admin_settings.html",
@@ -415,10 +413,10 @@ def settings_page(request: Request, db: Session = Depends(get_db)):
         update_check_env=updatecheck.env_enabled(),
         latest_version=updatecheck.notice(),
         update_checked_at=updatecheck.checked_at(),
-        disk_total=usage.total,
-        disk_free=usage.free,
-        disk_used=usage.used,
-        min_free_mb=settings.min_free_mb,
+        disk_total=info.total_bytes,
+        disk_free=info.free_bytes,
+        disk_used=info.used_bytes,
+        disk_low=info.low,
         episode_limit=appsettings.get_int(db, "episode_limit", 20),
         bitrate=settings.bitrate,
         channels=settings.channels,

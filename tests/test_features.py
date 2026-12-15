@@ -119,12 +119,71 @@ def test_storage_guard_keeps_episode_pending(isolated, monkeypatch):
         db.add(episode)
         db.commit()
         episode_id = episode.id
-    monkeypatch.setattr(feeds, "disk_free_mb", lambda settings=None: 1)
+    monkeypatch.setattr(
+        feeds,
+        "storage_info",
+        lambda settings=None: feeds.StorageInfo(
+            total_bytes=1000,
+            used_bytes=999,
+            free_bytes=1,
+            free_mb=0,
+            free_percent=0.1,
+            min_free_mb=100,
+            low=True,
+        ),
+    )
     assert feeds.process_pending() == 0
     with SessionLocal() as db:
         episode = db.get(Episode, episode_id)
         assert episode is not None
         assert episode.status == "pending"
+
+
+def test_example_stations_seeded_once_disabled(isolated):
+    from app.seed import seed_example_stations
+
+    with SessionLocal() as db:
+        added = seed_example_stations(db)
+        assert added == 2
+        stations = db.scalars(
+            select(Station).where(Station.is_mix.is_(False)).order_by(Station.slug)
+        ).all()
+        assert [station.slug for station in stations] == ["audiodump", "photography-matters"]
+        assert all(not station.enabled for station in stations)
+        assert seed_example_stations(db) == 0
+        assert len(stations) == 2
+
+
+def test_storage_low_mb_or_percent(isolated, monkeypatch):
+    from types import SimpleNamespace
+
+    settings = get_settings()
+    monkeypatch.setattr(settings, "min_free_mb", 100)
+    mib = 1024 * 1024
+    cases = [
+        # (total, free, expected_low, reason)
+        (1000 * mib, 150 * mib, True, "15% free although >100 MB"),
+        (1000 * mib, 50 * mib, True, "below 100 MB"),
+        (1000 * mib, 300 * mib, False, "both limits satisfied"),
+        (1000 * mib, 200 * mib, False, "exactly 20% free is allowed"),
+    ]
+    for total, free, expected, reason in cases:
+        monkeypatch.setattr(
+            feeds.shutil,
+            "disk_usage",
+            lambda path, total=total, free=free: SimpleNamespace(
+                total=total, used=total - free, free=free
+            ),
+        )
+        info = feeds.storage_info(settings)
+        assert info.low is expected, reason
+
+
+def test_player_shows_storage_warning(client, monkeypatch):
+    monkeypatch.setattr(feeds, "storage_low", lambda settings=None: True)
+    page = client.get("/")
+    assert page.status_code == 200
+    assert "Low disk space" in page.text
 
 
 def test_mix_station_exists_only_with_multiple_enabled_stations(isolated, client):

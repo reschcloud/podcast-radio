@@ -97,10 +97,12 @@ class Worker:
                 feeds.refresh_station(station_id)
             except Exception as exc:
                 log.info("refresh of station %s failed: %s", station_id, exc)
-        if feeds.disk_free_mb(settings) < settings.min_free_mb:
+        info = feeds.storage_info(settings)
+        if info.low:
             log.warning(
-                "storage monitoring: less than %d MB free in %s; downloads paused",
-                settings.min_free_mb,
+                "storage monitoring: %d MB and %.1f%% free in %s; downloads paused",
+                info.free_mb,
+                info.free_percent,
                 settings.data_dir,
             )
         feeds.process_pending(settings, limit=3)

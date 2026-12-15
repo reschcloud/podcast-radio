@@ -13,4 +13,5 @@ rewritten; a changed decision gets a new ADR that supersedes the old one.
 | [0005](0005-design-principles.md) | Follow the shared design principles | accepted |
 | [0006](0006-playback-resilience.md) | Live streaming resilience and station playback | accepted |
 | [0007](0007-warm-accent.md) | Warm orange-brown accent colour | accepted |
-| [0008](0008-episode-limit-storage-mix.md) | Episode limit, storage guard and Mix station | accepted |
+| [0008](0008-episode-limit-storage-mix.md) | Episode limit, storage guard and Mix station | accepted (storage guard amended by 0009) |
+| [0009](0009-storage-percentage-example-stations.md) | Storage percentage threshold, player warning and example stations | accepted |

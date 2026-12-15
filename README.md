@@ -43,7 +43,8 @@ something goes wrong, `./setup.sh rollback` returns to the previous version and 
 
 - **Stations as podcasts:** add any RSS/Atom feed with audio enclosures; feeds are refreshed
   periodically and new episodes are downloaded automatically, including WordPress feed
-  pagination (`?paged=N`).
+  pagination (`?paged=N`). Fresh installations start with two disabled example stations
+  (Photography Matters, Audiodump) that can be enabled or deleted.
 - **Manage in the browser:** enable/disable, edit, refresh, retry failed downloads or delete
   stations; test a feed URL while adding or editing a station; see episode status, sizes,
   durations and last feed errors.
@@ -58,8 +59,8 @@ something goes wrong, `./setup.sh rollback` returns to the previous version and 
 - **Episode limit:** in Settings you choose how many of the newest episodes are kept per
   station (default 20, `0` = unlimited); older episodes and files are removed.
 - **Storage monitoring:** downloads and ffmpeg transcoding stop/pause before the data volume
-  falls below `PODCAST_RADIO_MIN_FREE_MB`; the GUI shows free space and warns when downloads
-  are paused.
+  falls below `PODCAST_RADIO_MIN_FREE_MB` or below 20 % free; the GUI shows free space and
+  warns when downloads are paused, including a warning on the player screen.
 - **Mix station:** as soon as more than one station is enabled, a **Mix** station appears in
   the player and shuffles all episodes across all enabled stations.
 - **No third-party resources in the browser**, German and English UI, dark/light/auto theme,
@@ -85,7 +86,7 @@ change: `docker compose up -d`.
 | `PODCAST_RADIO_CHANNELS` | `1` | `1` mono or `2` stereo |
 | `PODCAST_RADIO_PREBUFFER_SECONDS` | `30` | burst buffer against poor networks |
 | `PODCAST_RADIO_REFRESH_MINUTES` | `60` | feed refresh interval |
-| `PODCAST_RADIO_MIN_FREE_MB` | `500` | reserve: pause downloads/transcoding below this free space |
+| `PODCAST_RADIO_MIN_FREE_MB` | `100` | reserve: pause downloads/transcoding below this free space or below 20 % free |
 | `PODCAST_RADIO_COOKIE_SECURE` | `false` | `true` behind HTTPS/reverse proxy |
 | `TZ` | host timezone | time zone for logs and dates |
 
@@ -210,9 +211,10 @@ docker compose logs --tail 100 app
   on the station page.
 - **Playback still stutters:** lower `PODCAST_RADIO_BITRATE` to `64k` (and keep
   `PODCAST_RADIO_CHANNELS=1`), or raise `PODCAST_RADIO_PREBUFFER_SECONDS` to `60`.
-- **Disk full / downloads paused:** the storage guard pauses below
-  `PODCAST_RADIO_MIN_FREE_MB`; lower the episode limit in Settings or free space on the
-  data volume, then the pending episodes continue automatically.
+- **Disk full / downloads paused:** the storage guard pauses when free space is below
+  `PODCAST_RADIO_MIN_FREE_MB` or below 20 % (the player shows a warning at > 80 % used);
+  lower the episode limit in Settings or free space on the data volume, then the pending
+  episodes continue automatically.
 - **Forgot admin password:** run the `set-password` command shown in Quickstart; it prints a
   new one-time password and signs out existing sessions.
 

@@ -77,6 +77,10 @@ docker compose run --rm app pytest
   `tests/test_i18n.py` fails on missing, unused or placeholder-mismatched entries.
 - `app/updatecheck.py` – daily GitHub release check; `app/security.py` – scrypt passwords,
   session key derivation; `app/cli.py` – admin creation/password reset.
+- `app/seed.py` – seeds the two disabled example stations (Photography Matters, Audiodump)
+  once into an empty station table (`example_stations_seeded` setting), called from lifespan;
+  tests create stations directly, so the seed only runs in real app startup (`client`
+  fixture lifespan includes it).
 - `setup.sh` – install/update/rollback/backup/uninstall for operators (ADR 0003).
 
 ## Invariants and pitfalls
@@ -109,10 +113,13 @@ docker compose run --rm app pytest
   one accent, flat surfaces, status colors only for state per DESIGN.md).
 - **Playback state is per station and persistent** across restarts; deleting a station must
   remove `data/media/<station id>` too (`feeds.remove_station_media`).
-- **Storage guard:** free space in `data/` must stay above `PODCAST_RADIO_MIN_FREE_MB`.
-  `process_pending` skips downloads below it; `download_episode` re-checks during streaming
-  and `_transcode` kills ffmpeg when the reserve is crossed. A `StorageLowError` returns the
-  episode to `pending` (not `failed`) so it can resume automatically.
+- **Storage guard:** free space in `data/` must stay above `PODCAST_RADIO_MIN_FREE_MB`
+  (default 100 MB) **and** at least 20 % free (`MIN_FREE_PERCENT` in `app/feeds.py`); either
+  condition triggers `feeds.storage_low()` / `storage_info().low`. `process_pending` skips
+  downloads when low; `download_episode` re-checks during streaming and `_transcode` kills
+  ffmpeg when the reserve is crossed. A `StorageLowError` returns the episode to `pending`
+  (not `failed`) so it can resume automatically. The player shows a warning banner when
+  storage is low (>80 % used). `tests/test_features.py` covers MB and percentage cases.
 - **Episode limit** (`settings.episode_limit`, default 20, 0 = unlimited) lives in the
   `settings` table, is editable in Settings, and is enforced by
   `feeds.enforce_episode_limits` / `feeds.enforce_station_limit` (newest by `published_at`

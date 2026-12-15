@@ -1,5 +1,8 @@
 {% extends "base.html" %}
 {% block content %}
+  {% if disk_low %}
+    <div class="flash flash-warn player-warning" role="status">{{ t("Low disk space – new downloads are paused.") }}</div>
+  {% endif %}
   {% if stations %}
     <div class="stations" id="stations">
       {% for station in stations %}

@@ -36,8 +36,8 @@
       <dt>{{ t("Disk space") }}</dt>
       <dd>{{ t("{free} free of {total}", free=human_bytes(disk_free), total=human_bytes(disk_total)) }}
         <progress max="{{ disk_total }}" value="{{ disk_used }}" aria-label="{{ t('Disk space') }}"></progress>
-        {% if disk_free < min_free_mb * 1024 * 1024 %}
-          <div class="error-text">{{ t("Less than {mb} MB free – new downloads are paused.", mb=min_free_mb) }}</div>
+        {% if disk_low %}
+          <div class="error-text">{{ t("Low disk space – new downloads are paused.") }}</div>
         {% endif %}
       </dd>
     </dl>

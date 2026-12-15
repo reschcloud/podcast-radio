@@ -42,8 +42,50 @@ class FeedError(Exception):
     pass
 
 
+MIN_FREE_PERCENT = 20.0
+
+
 class StorageLowError(RuntimeError):
     """Raised when the free-space reserve would be crossed during a download."""
+
+
+@dataclass(frozen=True)
+class StorageInfo:
+    total_bytes: int
+    used_bytes: int
+    free_bytes: int
+    free_mb: int
+    free_percent: float
+    min_free_mb: int
+    low: bool
+
+
+def storage_info(settings: Settings | None = None) -> StorageInfo:
+    settings = settings or get_settings()
+    settings.ensure_dirs()
+    usage = shutil.disk_usage(settings.data_dir)
+    free_mb = int(usage.free / (1024 * 1024))
+    free_percent = (usage.free / usage.total * 100.0) if usage.total else 0.0
+    low = free_mb < settings.min_free_mb or free_percent < MIN_FREE_PERCENT
+    return StorageInfo(
+        total_bytes=int(usage.total),
+        used_bytes=int(usage.used),
+        free_bytes=int(usage.free),
+        free_mb=free_mb,
+        free_percent=free_percent,
+        min_free_mb=settings.min_free_mb,
+        low=low,
+    )
+
+
+def storage_low(settings: Settings | None = None) -> bool:
+    return storage_info(settings).low
+
+
+def storage_error_message(settings: Settings) -> str:
+    return (
+        f"storage low (less than {settings.min_free_mb} MB or less than {MIN_FREE_PERCENT:g}% free)"
+    )
 
 
 def episode_limit(db: Session | None = None) -> int:
@@ -407,12 +449,10 @@ def _transcode(source: Path, destination: Path, settings: Settings) -> None:
                 process.kill()
                 process.wait()
                 raise RuntimeError("ffmpeg timed out")
-            if disk_free_mb(settings) < settings.min_free_mb:
+            if storage_low(settings):
                 process.kill()
                 process.wait()
-                raise StorageLowError(
-                    f"less than {settings.min_free_mb} MB free during transcoding"
-                )
+                raise StorageLowError(f"{storage_error_message(settings)} during transcoding")
             time.sleep(0.5)
         stderr = process.stderr.read() if process.stderr else ""
     finally:
@@ -461,8 +501,8 @@ def download_episode(episode_id: int, *, client: httpx.Client | None = None) -> 
         station = db.get(Station, episode.station_id)
         if station is None or not station.enabled or station.is_mix:
             return False
-        if disk_free_mb(settings) < settings.min_free_mb:
-            episode.error = f"less than {settings.min_free_mb} MB free"
+        if storage_low(settings):
+            episode.error = storage_error_message(settings)
             db.commit()
             return False
         url = episode.source_url
@@ -488,9 +528,9 @@ def download_episode(episode_id: int, *, client: httpx.Client | None = None) -> 
                         since_check += len(chunk)
                         if since_check >= 1024 * 1024:
                             since_check = 0
-                            if disk_free_mb(settings) < settings.min_free_mb:
+                            if storage_low(settings):
                                 raise StorageLowError(
-                                    f"less than {settings.min_free_mb} MB free during download"
+                                    f"{storage_error_message(settings)} during download"
                                 )
         finally:
             if owns_client:
@@ -534,10 +574,7 @@ def download_episode(episode_id: int, *, client: httpx.Client | None = None) -> 
 
 
 def disk_free_mb(settings: Settings | None = None) -> int:
-    settings = settings or get_settings()
-    settings.ensure_dirs()
-    usage = shutil.disk_usage(settings.data_dir)
-    return int(usage.free / (1024 * 1024))
+    return storage_info(settings).free_mb
 
 
 def process_pending(settings: Settings | None = None, limit: int = 3) -> int:
@@ -545,11 +582,16 @@ def process_pending(settings: Settings | None = None, limit: int = 3) -> int:
     settings = settings or get_settings()
     processed = 0
     while processed < limit:
-        if disk_free_mb(settings) < settings.min_free_mb:
+        info = storage_info(settings)
+        if info.low:
             log.warning(
-                "less than %d MB free in %s; skipping downloads",
-                settings.min_free_mb,
+                "storage low in %s (%d MB and %.1f%% free; reserve %d MB and %g%%); "
+                "skipping downloads",
                 settings.data_dir,
+                info.free_mb,
+                info.free_percent,
+                info.min_free_mb,
+                MIN_FREE_PERCENT,
             )
             break
         with SessionLocal() as db:

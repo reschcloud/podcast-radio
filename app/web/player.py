@@ -8,6 +8,7 @@ from fastapi.responses import HTMLResponse, PlainTextResponse, StreamingResponse
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from .. import feeds
 from ..db import get_db
 from ..i18n import t
 from ..mix import sync_mix_station
@@ -78,6 +79,7 @@ def player_page(request: Request, db: Session = Depends(get_db)):
         "player.html",
         title=t("Stations"),
         stations=items,
+        disk_low=feeds.storage_low(),
     )
 
 
