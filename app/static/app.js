@@ -154,9 +154,26 @@
   var reconnectTimer = null;
   var stallTimer = null;
   var reconnectAttempt = 0;
+  var glowState = null;
 
   function setStatus(key) {
     if (statusElement) statusElement.textContent = tr(key);
+  }
+
+  function setGlowState(state) {
+    if (!currentStation) return;
+    var wrap = currentStation.closest(".station-wrap");
+    if (!wrap) return;
+    if (glowState === state) return;
+    glowState = state;
+    wrap.classList.remove("is-buffering", "is-playing");
+    if (state === "buffering") {
+      // Restart the build-up animation whenever buffering starts again.
+      void wrap.offsetWidth;
+      wrap.classList.add("is-buffering");
+    } else if (state === "playing") {
+      wrap.classList.add("is-playing");
+    }
   }
 
   function clearTimers() {
@@ -179,6 +196,11 @@
     stationButtons.forEach(function (item) {
       var active = item === button;
       item.classList.toggle("active", active);
+      var wrap = item.closest(".station-wrap");
+      if (wrap) {
+        wrap.classList.toggle("active", active);
+        if (!active) wrap.classList.remove("is-buffering", "is-playing");
+      }
       item.setAttribute("aria-pressed", active ? "true" : "false");
     });
   }
@@ -193,6 +215,7 @@
         promise.catch(function (error) {
           if (error && error.name === "NotAllowedError") {
             wantPlay = false;
+            glowState = null;
             markActive(null);
             setStatus("Paused");
           } else {
@@ -209,6 +232,7 @@
     if (!currentStation || !wantPlay || reconnectTimer) return;
     clearTimers();
     setStatus("Connection lost – reconnecting…");
+    setGlowState("buffering");
     var delay = Math.min(1000 * Math.pow(2, reconnectAttempt), 10000);
     reconnectAttempt += 1;
     reconnectTimer = window.setTimeout(function () {
@@ -232,9 +256,11 @@
     clearTimers();
     reconnectAttempt = 0;
     wantPlay = true;
+    glowState = null;
     currentStation = button;
     markActive(button);
     setStatus("Connecting…");
+    setGlowState("buffering");
     startPlayback();
   }
 
@@ -250,16 +276,19 @@
       window.clearTimeout(stallTimer);
       stallTimer = null;
     }
+    setGlowState("playing");
     setStatus("Live");
   });
   audio.addEventListener("waiting", function () {
     if (!currentStation || !wantPlay) return;
     setStatus("Buffering…");
+    setGlowState("buffering");
     armStallTimer();
   });
   audio.addEventListener("stalled", function () {
     if (!currentStation || !wantPlay) return;
     setStatus("Buffering…");
+    setGlowState("buffering");
     armStallTimer();
   });
   audio.addEventListener("ended", function () {

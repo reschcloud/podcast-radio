@@ -14,8 +14,8 @@
   <header class="topbar">
     <a class="brand" href="{{ root }}/">{{ mdi("radio") }} <span>Podcast Radio</span></a>
     <nav aria-label="{{ t('Main navigation') }}">
-      <a href="{{ root }}/" class="{% if path == '/' %}active{% endif %}">{{ t("Player") }}</a>
       {% if user %}
+        <a href="{{ root }}/" class="{% if path == '/' %}active{% endif %}">{{ t("Player") }}</a>
         <a href="{{ root }}/admin" class="{% if path == '/admin' or path.startswith('/admin/stations') %}active{% endif %}">{{ t("Stations") }}</a>
         <a href="{{ root }}/admin/settings" class="{% if path.startswith('/admin/settings') %}active{% endif %}">{{ t("Settings") }}</a>
       {% endif %}
@@ -27,7 +27,7 @@
           <button type="submit" class="icon-btn" aria-label="{{ t('Sign out') }}" title="{{ t('Sign out') }}">{{ mdi("logout") }}</button>
         </form>
       {% else %}
-        <a class="btn-ghost" href="{{ root }}/login">{{ mdi("login") }} <span>{{ t("Sign in") }}</span></a>
+        <a class="icon-btn" href="{{ root }}/login" aria-label="{{ t('Sign in') }}" title="{{ t('Sign in') }}">{{ mdi("login") }}</a>
       {% endif %}
     </div>
   </header>
@@ -55,9 +55,11 @@
         <button type="button" class="icon-btn" id="dismiss-update" aria-label="{{ t('Dismiss') }}" title="{{ t('Dismiss') }}">{{ mdi("close") }}</button>
       </span>
     {% endif %}
-    <span class="footer-links">
-      <a href="{{ repository_url }}" target="_blank" rel="noopener">GitHub</a>
-    </span>
+    {% if user %}
+      <span class="footer-links">
+        <a href="{{ repository_url }}" target="_blank" rel="noopener">GitHub</a>
+      </span>
+    {% endif %}
   </footer>
 
   <script type="application/json" id="i18n-data">{{ js_messages()|tojson }}</script>

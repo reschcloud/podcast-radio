@@ -3,15 +3,16 @@
   {% if stations %}
     <div class="stations" id="stations">
       {% for station in stations %}
-        <button type="button" class="station-btn"
-                data-station-id="{{ station.id }}"
-                data-stream-url="{{ root }}{{ station.stream_url }}"
-                data-title="{{ station.title }}"
-                aria-pressed="false"
-                {% if station.ready == 0 %}disabled title="{{ t('This station has no downloaded episodes yet.') }}"{% endif %}>
-          <span class="station-name">{{ station.title }}</span>
-          <span class="station-now" aria-hidden="true">{{ mdi("play") }}</span>
-        </button>
+        <div class="station-wrap{% if station.is_mix %} station-mix{% endif %}">
+          <button type="button" class="station-btn"
+                  data-station-id="{{ station.id }}"
+                  data-stream-url="{{ root }}{{ station.stream_url }}"
+                  data-title="{{ station.title }}"
+                  aria-pressed="false"
+                  {% if station.ready == 0 %}disabled title="{{ t('This station has no downloaded episodes yet.') }}"{% endif %}>
+            <span class="station-name">{{ station.title }}</span>
+          </button>
+        </div>
       {% endfor %}
     </div>
     <audio id="player" preload="auto" hidden></audio>
