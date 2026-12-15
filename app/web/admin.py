@@ -106,8 +106,7 @@ def station_list(request: Request, db: Session = Depends(get_db)):
         "admin_stations.html",
         title=t("Stations"),
         stations=[_station_dict(station) for station in stations],
-        disk_free_mb=free_mb,
-        min_free_mb=min_free_mb,
+        disk_free_human=human_bytes(free_mb * 1024 * 1024),
         disk_low=free_mb < min_free_mb,
     )
 

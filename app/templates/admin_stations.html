@@ -8,12 +8,10 @@
     <a class="btn" href="{{ root }}/admin/stations/new">{{ mdi("plus") }} {{ t("Add station") }}</a>
   </div>
 
-  <p class="storage-line {% if disk_low %}error-text{% else %}muted{% endif %}">
-    {{ t("Storage: {free} MB free (downloads pause below {min} MB)", free=disk_free_mb, min=min_free_mb) }}
-  </p>
   {% if disk_low %}
-    <div class="flash flash-warn">{{ t("Low disk space: new downloads are paused to protect the volume.") }}</div>
+    <div class="flash flash-warn">{{ t("Low disk space – new downloads are paused.") }}</div>
   {% endif %}
+  <p class="storage-line muted">{{ t("Storage: {free} free", free=disk_free_human) }}</p>
 
   {% if stations %}
     <div class="list">
@@ -29,14 +27,21 @@
               {% endif %}
             </div>
             <div class="station-meta muted">
-              <code>{{ station.slug }}</code> · {{ station.feed_url }}
-            </div>
-            <div class="station-stats muted">
-              {{ t("{ready} ready", ready=station.ready) }} · {{ t("{pending} pending", pending=station.pending) }} · {{ t("{failed} failed", failed=station.failed) }}
+              {% if station.ready > 0 %}
+                {% if station.ready == 1 %}{{ t("1 episode downloaded") }}{% else %}{{ t("{n} episodes downloaded", n=station.ready) }}{% endif %}
+              {% else %}
+                {{ t("No episodes downloaded yet.") }}
+              {% endif %}
+              {% if station.pending > 0 %}
+                · {% if station.pending == 1 %}{{ t("1 episode is downloading") }}{% else %}{{ t("{n} episodes are downloading", n=station.pending) }}{% endif %}
+              {% endif %}
+              {% if station.failed > 0 %}
+                · {% if station.failed == 1 %}{{ t("1 episode failed") }}{% else %}{{ t("{n} episodes failed", n=station.failed) }}{% endif %}
+              {% endif %}
               · {{ t("Last refresh: {when}", when=station.last_refresh_at|ago) }}
             </div>
             {% if station.last_error %}
-              <div class="error-text">{{ station.last_error }}</div>
+              <div class="error-text">{{ t("Last fetch failed. Open the station details for the error.") }}</div>
             {% endif %}
           </div>
           <div class="row-actions">
