@@ -41,7 +41,8 @@
       </div>
     </form>
     <dl class="info-grid settings-info">
-      <dt>{{ t("Bitrate") }}</dt><dd>{{ bitrate }} · {{ channels }} {{ t("channel(s)") }}</dd>
+      <dt>{{ t("Bitrate") }}</dt>
+      <dd>{{ bitrate }} · {% if channels == 1 %}{{ t("1 channel") }}{% else %}{{ t("{n} channels", n=channels) }}{% endif %}</dd>
       <dt>{{ t("Prebuffer") }}</dt><dd>{{ prebuffer_seconds }} s</dd>
       <dt>{{ t("Feed refresh") }}</dt><dd>{{ refresh_minutes }} min</dd>
       <dt>{{ t("Disk space") }}</dt>
@@ -52,6 +53,7 @@
         {% endif %}
       </dd>
     </dl>
+    <p class="hint settings-hint">{{ t("Bitrate, channels, prebuffer and feed refresh are configured in .env.") }}</p>
   </section>
 
   <section class="card settings-section">
