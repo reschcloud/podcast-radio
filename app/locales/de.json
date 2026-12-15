@@ -35,7 +35,6 @@
   "Feed URL": "Feed-URL",
   "Slug (URL name)": "Slug (URL-Name)",
   "Generated from the title if empty": "Leer lassen, um ihn aus dem Titel zu erzeugen",
-  "The station is streamed at /stream/<slug>.mp3.": "Der Sender wird unter /stream/<slug>.mp3 gestreamt.",
   "Enabled": "Aktiviert",
   "Save": "Speichern",
   "Cancel": "Abbrechen",

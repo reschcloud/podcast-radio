@@ -64,6 +64,19 @@
     });
   });
 
+  // ------------------------------------------------------------ slug preview
+  var slugInput = document.getElementById("slug");
+  var slugPreview = document.getElementById("slug-preview");
+  if (slugInput && slugPreview) {
+    var updateSlugPreview = function () {
+      var prefix = slugPreview.getAttribute("data-prefix") || "";
+      var value = slugInput.value.trim() || "…";
+      slugPreview.textContent = prefix + "/stream/" + value + ".mp3";
+    };
+    slugInput.addEventListener("input", updateSlugPreview);
+    updateSlugPreview();
+  }
+
   // ------------------------------------------------------------ feed URL test
   var testButton = document.getElementById("test-feed-url");
   var feedUrlInput = document.getElementById("feed_url");

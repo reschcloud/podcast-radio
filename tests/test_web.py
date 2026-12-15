@@ -114,7 +114,10 @@ def test_login_and_station_management(client):
         follow_redirects=False,
     )
     assert edit.status_code == 303
-    assert client.get(location).text.find("Renamed Podcast") != -1
+    detail_after = client.get(location)
+    assert detail_after.text.find("Renamed Podcast") != -1
+    assert '<code id="slug-preview"' in detail_after.text
+    assert "/stream/renamed-podcast.mp3" in detail_after.text
 
     # Delete needs a confirmation page first.
     detail = client.get(location)

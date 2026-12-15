@@ -45,7 +45,7 @@
                pattern="[a-z0-9]+(?:-[a-z0-9]+)*"
                {% if errors.slug %}aria-invalid="true" aria-describedby="err-slug"{% endif %}>
         {% if errors.slug %}<p class="field-error" id="err-slug">{{ errors.slug }}</p>{% endif %}
-        <p class="hint">{{ t("The station is streamed at /stream/<slug>.mp3.") }}</p>
+        <p class="hint">{{ t("Stream URL") }}: <code id="slug-preview" data-prefix="{{ root }}">{{ root }}/stream/{{ form.slug or "…" }}.mp3</code></p>
       </div>
       <label class="switch">
         <input type="checkbox" name="enabled" value="1" {% if form.enabled %}checked{% endif %}>
