@@ -25,7 +25,7 @@
   <section class="card settings-section">
     <form method="post" action="{{ root }}/admin/settings/episode-limit" class="form">
       <input type="hidden" name="_csrf" value="{{ csrf }}">
-      <div class="field">
+      <div class="field limit-field">
         <label for="episode_limit">{{ t("Episodes per station") }}</label>
         <input id="episode_limit" name="episode_limit" type="number" min="0" max="1000" step="1" value="{{ episode_limit }}" required>
         <p class="hint">{{ t("Only the newest X episodes are kept per station (0 = unlimited); older ones are removed immediately.") }}</p>
