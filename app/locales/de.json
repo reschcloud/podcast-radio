@@ -137,5 +137,9 @@
   "Enter at least 2 characters to search.": "Mindestens 2 Zeichen zum Suchen eingeben.",
   "Selected.": "Übernommen.",
   "Podcast search is switched off.": "Die Podcast-Suche ist ausgeschaltet.",
-  "Podcast search failed: {error}": "Podcast-Suche fehlgeschlagen: {error}"
+  "Podcast search failed: {error}": "Podcast-Suche fehlgeschlagen: {error}",
+  "Discard this station's oldest episodes when storage is low": "Bei Speicherknappheit die ältesten Folgen dieses Senders verwerfen",
+  "Only active while the global option is enabled in Settings.": "Nur aktiv, solange die globale Option in den Einstellungen eingeschaltet ist.",
+  "When storage is low, discard oldest episodes instead of pausing downloads": "Bei Speicherknappheit älteste Folgen verwerfen statt Downloads zu pausieren",
+  "When enabled, each station can opt in or out of this behavior.": "Wenn eingeschaltet, kann jeder Sender dieses Verhalten ein- oder ausschalten."
 }

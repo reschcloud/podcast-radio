@@ -62,7 +62,10 @@ something goes wrong, `./setup.sh rollback` returns to the previous version and 
   station (default 20, `0` = unlimited); older episodes and files are removed.
 - **Storage monitoring:** downloads and ffmpeg transcoding stop/pause before the data volume
   falls below `PODCAST_RADIO_MIN_FREE_MB` or below 20 % free; the GUI shows free space and
-  warns when downloads are paused, including a warning on the player screen.
+  warns when downloads are paused, including a warning on the player screen. By default, the
+  oldest episodes are discarded to make room when storage is low (configurable globally in
+  Settings and per station, both default on); if disabled or no eligible episodes exist,
+  downloads wait until space is free.
 - **Mix station:** as soon as more than one station is enabled, a **Mix** station appears in
   the player and shuffles all episodes across all enabled stations.
 - **Archive-ready downloads:** normalized MP3s carry ID3 tags (episode title as title, station
@@ -209,6 +212,16 @@ Enable the needed Apache modules and reload:
 with `docker compose down`, unpack the archive in the installation folder, start with
 `docker compose up -d`.
 
+### Transcoding
+
+Episodes are transcoded **once when downloaded**, never while streaming. The feed's original
+file is written to `data/tmp/` only temporarily, converted with `ffmpeg` (`libmp3lame`,
+constant bitrate `PODCAST_RADIO_BITRATE`, `44100 Hz`, `PODCAST_RADIO_CHANNELS`, default mono)
+and deleted afterwards. Only the normalized MP3 remains under
+`data/media/<station-id>/<episode-id>.mp3`; the original files are **not kept**. Changing
+`PODCAST_RADIO_BITRATE` or `PODCAST_RADIO_CHANNELS` affects new downloads only, existing
+episodes are not re-encoded automatically.
+
 ### Archive
 
 Downloaded episodes are normalized MP3 files under `data/media/<station-id>/<episode-id>.mp3`.
@@ -236,9 +249,10 @@ docker compose logs --tail 100 app
 - **Playback still stutters:** lower `PODCAST_RADIO_BITRATE` to `64k` (and keep
   `PODCAST_RADIO_CHANNELS=1`), or raise `PODCAST_RADIO_PREBUFFER_SECONDS` to `60`.
 - **Disk full / downloads paused:** the storage guard pauses when free space is below
-  `PODCAST_RADIO_MIN_FREE_MB` or below 20 % (the player shows a warning at > 80 % used);
-  lower the episode limit in Settings or free space on the data volume, then the pending
-  episodes continue automatically.
+  `PODCAST_RADIO_MIN_FREE_MB` or below 20 % (the player shows a warning at > 80 % used).
+  Check whether "discard oldest episodes when storage is low" is enabled in Settings and on
+  the station; otherwise lower the episode limit or free space on the data volume. Pending
+  episodes continue automatically once space is free.
 - **Forgot admin password:** edit `PODCAST_RADIO_ADMIN_PASSWORD` in `.env` and run
   `docker compose up -d`; changing it signs out all existing sessions.
 

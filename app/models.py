@@ -28,6 +28,7 @@ class Station(Base):
     image_url: Mapped[str] = mapped_column(Text, default="", nullable=False)
     enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     is_mix: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    prune_on_low_storage: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     last_refresh_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_error: Mapped[str] = mapped_column(Text, default="", nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

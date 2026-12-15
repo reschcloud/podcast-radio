@@ -608,23 +608,62 @@ def disk_free_mb(settings: Settings | None = None) -> int:
     return storage_info(settings).free_mb
 
 
+def prune_on_low_storage_enabled(db: Session | None = None) -> bool:
+    if db is not None:
+        return appsettings.get_bool(db, "prune_on_low_storage", True)
+    with SessionLocal() as own:
+        return appsettings.get_bool(own, "prune_on_low_storage", True)
+
+
+def prune_oldest_for_space(settings: Settings | None = None) -> int:
+    """Delete the oldest ready episodes of eligible stations until storage is OK again.
+
+    Only runs when the global prune option is on and only stations with
+    ``prune_on_low_storage`` enabled are considered. Returns the number of episodes deleted.
+    """
+    settings = settings or get_settings()
+    removed = 0
+    while removed < 1000 and storage_low(settings):
+        with SessionLocal() as db:
+            if not prune_on_low_storage_enabled(db):
+                break
+            episode = db.scalar(
+                select(Episode)
+                .join(Station, Station.id == Episode.station_id)
+                .where(
+                    Episode.status == "ready",
+                    Episode.filename.is_not(None),
+                    Station.is_mix.is_(False),
+                    Station.prune_on_low_storage.is_(True),
+                )
+                .order_by(Episode.published_at.asc().nulls_first(), Episode.id.asc())
+                .limit(1)
+            )
+            if episode is None:
+                break
+            episode_id = episode.id
+            title = episode.title
+            station_id = episode.station_id
+            filename = episode.filename
+            path = settings.media_dir / str(station_id) / str(filename)
+            db.delete(episode)
+            db.commit()
+        path.unlink(missing_ok=True)
+        removed += 1
+        log.info(
+            "storage low: pruned oldest episode %s (%s) of station %s",
+            episode_id,
+            title,
+            station_id,
+        )
+    return removed
+
+
 def process_pending(settings: Settings | None = None, limit: int = 3) -> int:
     """Download up to ``limit`` pending episodes of enabled stations. Returns the count."""
     settings = settings or get_settings()
     processed = 0
     while processed < limit:
-        info = storage_info(settings)
-        if info.low:
-            log.warning(
-                "storage low in %s (%d MB and %.1f%% free; reserve %d MB and %g%%); "
-                "skipping downloads",
-                settings.data_dir,
-                info.free_mb,
-                info.free_percent,
-                info.min_free_mb,
-                MIN_FREE_PERCENT,
-            )
-            break
         with SessionLocal() as db:
             episode_id = db.scalar(
                 select(Episode.id)
@@ -639,6 +678,27 @@ def process_pending(settings: Settings | None = None, limit: int = 3) -> int:
             )
         if episode_id is None:
             break
+        info = storage_info(settings)
+        if info.low:
+            if prune_on_low_storage_enabled():
+                removed = prune_oldest_for_space(settings)
+                if removed:
+                    log.info(
+                        "storage low: pruned %d oldest episode(s) to make room for downloads",
+                        removed,
+                    )
+                info = storage_info(settings)
+            if info.low:
+                log.warning(
+                    "storage low in %s (%d MB and %.1f%% free; reserve %d MB and %g%%); "
+                    "skipping downloads",
+                    settings.data_dir,
+                    info.free_mb,
+                    info.free_percent,
+                    info.min_free_mb,
+                    MIN_FREE_PERCENT,
+                )
+                break
         download_episode(int(episode_id))
         processed += 1
     return processed

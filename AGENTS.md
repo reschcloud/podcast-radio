@@ -124,6 +124,16 @@ docker compose run --rm app pytest
   ffmpeg when the reserve is crossed. A `StorageLowError` returns the episode to `pending`
   (not `failed`) so it can resume automatically. The player shows a warning banner when
   storage is low (>80 % used). `tests/test_features.py` covers MB and percentage cases.
+- **Low-storage pruning:** global setting `prune_on_low_storage` (default true) plus per-station
+  column `stations.prune_on_low_storage` (default true, migration 0004, editable in the
+  station form only while the global option is on). When storage is low and a pending episode
+  exists, `feeds.prune_oldest_for_space` deletes the oldest ready episodes of eligible stations
+  (by `published_at` then id) until storage is OK again; if disabled or nothing eligible is
+  left, downloads stay pending. This is separate from the episode-limit pruning.
+- **Transcoding:** `feeds.download_episode` writes the original source to `data/tmp/` only,
+  runs `_transcode` (libmp3lame CBR, configured bitrate/channels, ID3 tags), then deletes the
+  original. Only normalized MP3s live under `data/media/`; changing bitrate/channels does not
+  re-encode existing episodes.
 - **Episode limit** (`settings.episode_limit`, default 20, 0 = unlimited) lives in the
   `settings` table, is editable in Settings, and is enforced by
   `feeds.enforce_episode_limits` / `feeds.enforce_station_limit` (newest by `published_at`

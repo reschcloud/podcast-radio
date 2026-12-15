@@ -18,3 +18,4 @@ rewritten; a changed decision gets a new ADR that supersedes the old one.
 | [0010](0010-podcast-search.md) | Podcast search via Apple Podcasts | accepted |
 | [0011](0011-admin-credentials-env.md) | GUI credentials in .env, plain text | accepted |
 | [0012](0012-storage-reserve-default-500.md) | Storage reserve default back to 500 MB | accepted |
+| [0013](0013-prune-oldest-on-low-storage.md) | Prune oldest episodes on low storage (global and per station) | accepted |

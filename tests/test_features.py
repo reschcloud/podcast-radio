@@ -154,6 +154,63 @@ def test_example_stations_seeded_once_disabled(isolated):
         assert len(stations) == 2
 
 
+def test_prune_oldest_episode_on_low_storage(isolated, monkeypatch):
+    settings = get_settings()
+    base = datetime(2024, 1, 1, tzinfo=UTC)
+    with SessionLocal() as db:
+        station_a = Station(
+            slug="a", title="A", feed_url="https://example.org/a.xml", prune_on_low_storage=True
+        )
+        station_b = Station(
+            slug="b", title="B", feed_url="https://example.org/b.xml", prune_on_low_storage=False
+        )
+        db.add_all([station_a, station_b])
+        db.flush()
+        folder_a = settings.media_dir / str(station_a.id)
+        folder_b = settings.media_dir / str(station_b.id)
+        old_a = _add_ready_episode(db, station_a.id, "old-a", base, b"a" * 10, folder_a)
+        new_a = _add_ready_episode(
+            db, station_a.id, "new-a", base.replace(year=2025), b"a" * 10, folder_a
+        )
+        protected_b = _add_ready_episode(
+            db, station_b.id, "old-b", base.replace(year=2020), b"b" * 10, folder_b
+        )
+        db.commit()
+        old_a_id, new_a_id, protected_b_id = old_a.id, new_a.id, protected_b.id
+        old_a_file = folder_a / "old-a.mp3"
+
+    calls = {"count": 0}
+
+    def fake_info(settings=None):
+        calls["count"] += 1
+        return feeds.StorageInfo(
+            total_bytes=1000,
+            used_bytes=900,
+            free_bytes=100,
+            free_mb=0,
+            free_percent=10.0,
+            min_free_mb=500,
+            low=calls["count"] == 1,
+        )
+
+    monkeypatch.setattr(feeds, "storage_info", fake_info)
+    assert feeds.prune_oldest_for_space() == 1
+    assert not old_a_file.exists()
+    with SessionLocal() as db:
+        remaining = set(db.scalars(select(Episode.id)).all())
+        assert old_a_id not in remaining
+        assert new_a_id in remaining
+        assert protected_b_id in remaining
+
+
+def test_prune_disabled_globally_deletes_nothing(isolated, monkeypatch, tmp_path):
+    with SessionLocal() as db:
+        appsettings.set_bool(db, "prune_on_low_storage", False)
+        db.commit()
+    monkeypatch.setattr(feeds, "storage_low", lambda settings=None: True)
+    assert feeds.prune_oldest_for_space() == 0
+
+
 def test_storage_low_mb_or_percent(isolated, monkeypatch):
     from types import SimpleNamespace
 

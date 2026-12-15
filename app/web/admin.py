@@ -109,14 +109,21 @@ def station_list(request: Request, db: Session = Depends(get_db)):
 
 
 @router.get("/stations/new", response_class=HTMLResponse)
-def station_new(request: Request):
+def station_new(request: Request, db: Session = Depends(get_db)):
     return render(
         request,
         "station_form.html",
         title=t("Add station"),
-        form={"title": "", "feed_url": "", "slug": "", "enabled": True},
+        form={
+            "title": "",
+            "feed_url": "",
+            "slug": "",
+            "enabled": True,
+            "prune_on_low_storage": True,
+        },
         errors={},
         station_id=None,
+        prune_enabled=appsettings.get_bool(db, "prune_on_low_storage", True),
     )
 
 
@@ -127,16 +134,29 @@ def station_create(
     feed_url: str = Form(""),
     slug: str = Form(""),
     enabled: str = Form(""),
+    prune_on_low_storage: str = Form(""),
     csrf_token: str = Form("", alias="_csrf"),
     db: Session = Depends(get_db),
 ):
     verify_csrf(request, {"_csrf": csrf_token})
     is_enabled = form_bool({"enabled": enabled}, "enabled")
+    prune_enabled = appsettings.get_bool(db, "prune_on_low_storage", True)
+    prune_value = (
+        form_bool({"prune_on_low_storage": prune_on_low_storage}, "prune_on_low_storage")
+        if prune_enabled
+        else True
+    )
     errors, title, feed_url, slug = _validate_station_form(
         db, title=title, feed_url=feed_url, slug=slug
     )
     if errors:
-        form = {"title": title, "feed_url": feed_url, "slug": slug, "enabled": is_enabled}
+        form = {
+            "title": title,
+            "feed_url": feed_url,
+            "slug": slug,
+            "enabled": is_enabled,
+            "prune_on_low_storage": prune_value,
+        }
         return render(
             request,
             "station_form.html",
@@ -144,9 +164,16 @@ def station_create(
             form=form,
             errors=errors,
             station_id=None,
+            prune_enabled=prune_enabled,
             status_code=400,
         )
-    station = Station(title=title, feed_url=feed_url, slug=slug, enabled=is_enabled)
+    station = Station(
+        title=title,
+        feed_url=feed_url,
+        slug=slug,
+        enabled=is_enabled,
+        prune_on_low_storage=prune_value,
+    )
     db.add(station)
     db.commit()
     sync_mix_station(db)
@@ -175,9 +202,11 @@ def station_edit_page(station_id: int, request: Request, db: Session = Depends(g
             "feed_url": station.feed_url,
             "slug": station.slug,
             "enabled": station.enabled,
+            "prune_on_low_storage": station.prune_on_low_storage,
         },
         errors={},
         station_id=station.id,
+        prune_enabled=appsettings.get_bool(db, "prune_on_low_storage", True),
     )
 
 
@@ -279,6 +308,7 @@ def station_edit(
     feed_url: str = Form(""),
     slug: str = Form(""),
     enabled: str = Form(""),
+    prune_on_low_storage: str = Form(""),
     csrf_token: str = Form("", alias="_csrf"),
     db: Session = Depends(get_db),
 ):
@@ -292,6 +322,13 @@ def station_edit(
             message=t("The page or the item does not exist."),
             status_code=404,
         )
+    prune_enabled = appsettings.get_bool(db, "prune_on_low_storage", True)
+    if prune_enabled:
+        prune_value = form_bool(
+            {"prune_on_low_storage": prune_on_low_storage}, "prune_on_low_storage"
+        )
+    else:
+        prune_value = station.prune_on_low_storage
     is_enabled = form_bool({"enabled": enabled}, "enabled")
     errors, title, feed_url, slug = _validate_station_form(
         db, title=title, feed_url=feed_url, slug=slug, exclude_id=station_id
@@ -301,9 +338,16 @@ def station_edit(
             request,
             "station_form.html",
             title=t("Edit station"),
-            form={"title": title, "feed_url": feed_url, "slug": slug, "enabled": is_enabled},
+            form={
+                "title": title,
+                "feed_url": feed_url,
+                "slug": slug,
+                "enabled": is_enabled,
+                "prune_on_low_storage": prune_value,
+            },
             errors=errors,
             station_id=station.id,
+            prune_enabled=prune_enabled,
             status_code=400,
         )
     feed_changed = station.feed_url != feed_url
@@ -311,6 +355,7 @@ def station_edit(
     station.feed_url = feed_url
     station.slug = slug
     station.enabled = is_enabled
+    station.prune_on_low_storage = prune_value
     if feed_changed:
         station.last_refresh_at = None
         station.last_error = ""
@@ -460,6 +505,7 @@ def settings_page(request: Request, db: Session = Depends(get_db)):
         disk_used=info.used_bytes,
         disk_low=info.low,
         episode_limit=appsettings.get_int(db, "episode_limit", 20),
+        prune_on_low_storage=appsettings.get_bool(db, "prune_on_low_storage", True),
         bitrate=settings.bitrate,
         channels=settings.channels,
         prebuffer_seconds=settings.prebuffer_seconds,
@@ -485,6 +531,7 @@ def settings_update_check(
 def settings_episode_limit(
     request: Request,
     episode_limit: str = Form(""),
+    prune_on_low_storage: str = Form(""),
     csrf_token: str = Form("", alias="_csrf"),
     db: Session = Depends(get_db),
 ):
@@ -497,6 +544,11 @@ def settings_episode_limit(
         flash(request, t("The episode limit must be a number between 0 and 1000."), "error")
         return redirect_to(request, "/admin/settings")
     appsettings.set_setting(db, "episode_limit", str(limit))
+    appsettings.set_bool(
+        db,
+        "prune_on_low_storage",
+        form_bool({"prune_on_low_storage": prune_on_low_storage}, "prune_on_low_storage"),
+    )
     db.commit()
     removed = feeds.enforce_episode_limits(limit)
     worker.wake()

@@ -13,6 +13,7 @@ DEFAULTS: dict[str, str] = {
     "update_checked_at": "",
     "episode_limit": "20",
     "example_stations_seeded": "false",
+    "prune_on_low_storage": "true",
 }
 
 
