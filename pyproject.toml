@@ -3,7 +3,7 @@
 
 [project]
 name = "podcast-radio"
-version = "0.5.0"
+version = "0.6.0"
 description = "Self-hosted podcast radio with a web GUI"
 requires-python = ">=3.12"
 license = "EUPL-1.2"
