@@ -15,8 +15,7 @@ from ..config import get_settings
 from ..db import get_db
 from ..i18n import t
 from ..mix import sync_mix_station
-from ..models import Episode, Station, User, utcnow
-from ..security import hash_password, verify_password
+from ..models import Episode, Station, utcnow
 from ..util import human_bytes, slugify, valid_slug
 from ..worker import worker
 from .common import (
@@ -520,34 +519,3 @@ def settings_check_update(request: Request, csrf_token: str = Form("", alias="_c
     else:
         flash(request, t("You are running the latest version."))
     return redirect_to(request, "/admin/settings")
-
-
-@router.post("/settings/password")
-def settings_password(
-    request: Request,
-    current_password: str = Form(""),
-    new_password: str = Form(""),
-    confirm_password: str = Form(""),
-    csrf_token: str = Form("", alias="_csrf"),
-    db: Session = Depends(get_db),
-):
-    verify_csrf(request, {"_csrf": csrf_token})
-    current_user = getattr(request.state, "user", None)
-    user = db.get(User, current_user.id) if current_user is not None else None
-    errors: list[str] = []
-    if user is None or not verify_password(current_password, user.password_hash):
-        errors.append(t("The current password is wrong."))
-    if len(new_password) < 12:
-        errors.append(t("The new password must have at least 12 characters."))
-    if new_password != confirm_password:
-        errors.append(t("The new passwords do not match."))
-    if errors or user is None:
-        for error in errors:
-            flash(request, error, "error")
-        return redirect_to(request, "/admin/settings")
-    user.password_hash = hash_password(new_password)
-    user.updated_at = utcnow()
-    db.commit()
-    request.session.clear()
-    flash(request, t("Password changed. Sign in again."))
-    return redirect_to(request, "/login")

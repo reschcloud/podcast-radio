@@ -44,27 +44,6 @@
   </section>
 
   <section class="card settings-section">
-    <form method="post" action="{{ root }}/admin/settings/password" class="form">
-      <input type="hidden" name="_csrf" value="{{ csrf }}">
-      <div class="field">
-        <label for="current_password">{{ t("Current password") }}</label>
-        <input id="current_password" name="current_password" type="password" autocomplete="current-password" required>
-      </div>
-      <div class="field">
-        <label for="new_password">{{ t("New password") }}</label>
-        <input id="new_password" name="new_password" type="password" autocomplete="new-password" minlength="12" required>
-      </div>
-      <div class="field">
-        <label for="confirm_password">{{ t("Repeat new password") }}</label>
-        <input id="confirm_password" name="confirm_password" type="password" autocomplete="new-password" minlength="12" required>
-      </div>
-      <div class="form-actions">
-        <button type="submit" class="btn">{{ t("Change password") }}</button>
-      </div>
-    </form>
-  </section>
-
-  <section class="card settings-section">
     <p>{{ t("Installed version: {version}", version=app_version) }}</p>
     {% if latest_version %}
       <p>{{ t("Version {version} is available.", version=latest_version.version) }}

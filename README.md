@@ -14,13 +14,14 @@ missing, the script offers to install it.
 curl -fsSL https://raw.githubusercontent.com/reschcloud/podcast-radio/main/setup.sh | sh
 ```
 
-The script creates the folder `podcast-radio`, generates `.env` with a random secret,
-starts the latest release and prints the one-time admin password. Open
+The script creates the folder `podcast-radio`, generates `.env` with a random secret and GUI
+password, starts the latest release and prints the GUI login. Open
 `http://127.0.0.1:8000` on the server (set `PODCAST_RADIO_BIND=0.0.0.0` in `.env` and run
 `docker compose up -d` to reach it from other devices, or use a reverse proxy), sign in with
-`admin` and the printed password, then add your first podcast under **Stations → Add
-station**. The password is shown only once; change it in **Settings** or reset it with
-`docker compose exec app setpriv --reuid=1000 --regid=1000 --clear-groups python -m app.cli set-password admin`.
+the printed username and password, then add your first podcast under **Stations → Add
+station**. Both are stored in plain text in `.env` (`PODCAST_RADIO_ADMIN_USER`,
+`PODCAST_RADIO_ADMIN_PASSWORD`); change them there and run `docker compose up -d` (this
+signs everyone out).
 
 **Update** – in the installation folder: `./setup.sh update` (details: [Update](#update)).
 
@@ -83,6 +84,8 @@ change: `docker compose up -d`.
 | `PODCAST_RADIO_PORT` | `8000` | published port |
 | `PODCAST_RADIO_UPDATE_CHECK` | `true` | daily check for new releases on GitHub |
 | `PODCAST_RADIO_SECRET_KEY` | generated | signs the session cookie |
+| `PODCAST_RADIO_ADMIN_USER` | `admin` | GUI username (plain text in `.env`) |
+| `PODCAST_RADIO_ADMIN_PASSWORD` | generated | GUI password (plain text in `.env`, min. 12 characters) |
 | `PODCAST_RADIO_BITRATE` | `96k` | MP3 bitrate of downloads and stream |
 | `PODCAST_RADIO_CHANNELS` | `1` | `1` mono or `2` stereo |
 | `PODCAST_RADIO_PREBUFFER_SECONDS` | `30` | burst buffer against poor networks |
@@ -218,8 +221,8 @@ docker compose logs --tail 100 app
   `PODCAST_RADIO_MIN_FREE_MB` or below 20 % (the player shows a warning at > 80 % used);
   lower the episode limit in Settings or free space on the data volume, then the pending
   episodes continue automatically.
-- **Forgot admin password:** run the `set-password` command shown in Quickstart; it prints a
-  new one-time password and signs out existing sessions.
+- **Forgot admin password:** edit `PODCAST_RADIO_ADMIN_PASSWORD` in `.env` and run
+  `docker compose up -d`; changing it signs out all existing sessions.
 
 ## Development
 
@@ -231,6 +234,7 @@ git clone https://github.com/reschcloud/podcast-radio.git
 cd podcast-radio
 python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
 PODCAST_RADIO_DATA_DIR=./data PODCAST_RADIO_SECRET_KEY=dev-secret-dev-secret-dev-secret-dev \
+  PODCAST_RADIO_ADMIN_PASSWORD=dev-password-123 \
   PODCAST_RADIO_WORKER_ENABLED=false PODCAST_RADIO_UPDATE_CHECK=false \
   .venv/bin/uvicorn app.main:app --reload --port 8000
 ```

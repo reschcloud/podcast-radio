@@ -32,6 +32,7 @@ shellcheck -s sh -S warning setup.sh scripts/*.sh
 
 # run locally (needs ffmpeg/ffprobe, worker off, HTTP on :8000)
 PODCAST_RADIO_DATA_DIR=./data PODCAST_RADIO_SECRET_KEY=dev-secret-dev-secret-dev-secret-dev \
+PODCAST_RADIO_ADMIN_PASSWORD=dev-password-123 \
 PODCAST_RADIO_WORKER_ENABLED=false PODCAST_RADIO_UPDATE_CHECK=false \
 .venv/bin/uvicorn app.main:app --reload --port 8000
 
@@ -40,10 +41,6 @@ PODCAST_RADIO_DATA_DIR=./data PODCAST_RADIO_SECRET_KEY=dev-secret-dev-secret-dev
 .venv/bin/alembic upgrade head
 PODCAST_RADIO_DATA_DIR=./data PODCAST_RADIO_SECRET_KEY=dev-secret-dev-secret-dev-secret-dev \
 .venv/bin/alembic check
-
-# create/reset the admin user (also works inside the container)
-PODCAST_RADIO_DATA_DIR=./data .venv/bin/python -m app.cli init-admin --if-missing
-PODCAST_RADIO_DATA_DIR=./data .venv/bin/python -m app.cli set-password admin
 
 # container: build and smoke test
 docker compose -f compose.yaml -f compose.dev.yaml up -d --build
@@ -78,8 +75,8 @@ docker compose run --rm app pytest
 - `app/podcastsearch.py` – server-side podcast search via the public Apple Podcasts (iTunes
   Search API); returns title/author/feed URL/episode count, no artwork; switchable with
   `PODCAST_RADIO_PODCAST_SEARCH=false`.
-- `app/updatecheck.py` – daily GitHub release check; `app/security.py` – scrypt passwords,
-  session key derivation; `app/cli.py` – admin creation/password reset.
+- `app/updatecheck.py` – daily GitHub release check; `app/security.py` – session key
+  derivation and password fingerprint; GUI credentials come from `.env` (ADR 0011).
 - `app/seed.py` – seeds the two disabled example stations (Photography Matters, Audiodump)
   once into an empty station table (`example_stations_seeded` setting), called from lifespan;
   tests create stations directly, so the seed only runs in real app startup (`client`
@@ -103,12 +100,13 @@ docker compose run --rm app pytest
 - **WordPress feeds:** older episodes are behind `?paged=N`; past the last page WordPress can
   return HTTP 404 with a valid empty RSS body, so feed parsing checks parsed content, not
   HTTP status. Pagination is skipped automatically for non-WordPress feeds.
-- **Auth:** there is no fixed password in `.env`. First admin is created by
-  `python -m app.cli init-admin` (called by `setup.sh` hook after first healthy start and
-  printed once); passwords are scrypt hashes in SQLite. Sessions carry a fingerprint of the
-  password hash, so resetting the password signs everyone out. CLI must run as UID 1000
-  (`setpriv ...`), otherwise it creates root-owned DB files in `/data` that the app cannot
-  write later.
+- **Auth:** GUI login is `PODCAST_RADIO_ADMIN_USER` and `PODCAST_RADIO_ADMIN_PASSWORD` in
+  `.env`, in plain text, read on every request/start (ADR 0011). Startup fails closed on a
+  default/empty/short (<12) password or default secret unless
+  `PODCAST_RADIO_ALLOW_INSECURE_DEFAULTS=true` (development/tests only). Sessions store the
+  username and a keyed fingerprint of the password; changing either in `.env` and restarting
+  signs everyone out. `setup.sh` asks for/changes them on install and fills `change-me`
+  secrets on update. The old SQLite `users` table was dropped by migration 0003.
 - **CSRF:** every POST form includes `_csrf` from the session and routes call `verify_csrf`.
   Destructive delete asks for `confirmed=1` via `confirm.html` when missing.
 - **Templates escape by default and CSP forbids inline JS/style.** Put JS in

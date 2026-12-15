@@ -12,6 +12,8 @@ import pytest
 _TEST_DATA = Path(tempfile.mkdtemp(prefix="podcast-radio-tests-"))
 os.environ["PODCAST_RADIO_DATA_DIR"] = str(_TEST_DATA)
 os.environ["PODCAST_RADIO_SECRET_KEY"] = "test-secret-key-that-is-long-enough-for-tests"
+os.environ["PODCAST_RADIO_ADMIN_USER"] = "admin"
+os.environ["PODCAST_RADIO_ADMIN_PASSWORD"] = "password12345"
 os.environ["PODCAST_RADIO_WORKER_ENABLED"] = "false"
 os.environ["PODCAST_RADIO_UPDATE_CHECK"] = "false"
 os.environ["PODCAST_RADIO_TZ"] = "UTC"

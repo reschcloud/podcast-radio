@@ -8,12 +8,6 @@
     {% if error %}
       <div class="flash flash-error">{{ error }}</div>
     {% endif %}
-    {% if no_users %}
-      <div class="flash flash-warn">
-        {{ t("No admin account exists yet. Create one with:") }}
-        <code>docker compose exec app python -m app.cli init-admin --if-missing</code>
-      </div>
-    {% endif %}
     <form method="post" action="{{ root }}/login" class="form">
       <input type="hidden" name="_csrf" value="{{ csrf }}">
       <input type="hidden" name="next" value="{{ next }}">

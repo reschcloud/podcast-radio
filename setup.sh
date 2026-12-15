@@ -36,6 +36,7 @@ DATA_DIRS="data"         # everything persistent; part of every backup
 KEEP_BACKUPS=3           # automatic pre-update backups to keep
 WAIT_SECONDS=600         # how long to wait for "healthy" (migrations can be slow)
 FALLBACK_VERSION="0.2.0" # only if GitHub cannot be asked (rate limit); scripts/release.sh keeps it current
+ADMIN_PASSWORD_CHOSEN="" # set by hook_configure_env, read by hook_after_install
 
 # Hooks: override in this section if the app needs more than the defaults. They run in the
 # installation folder and may use the helpers below (info, ask, confirm, env_get, env_set, …).
@@ -51,27 +52,42 @@ host_timezone() {
 }
 hook_configure_env() {       # install, after .env was created: ask for settings, more secrets
   env_set TZ "$(ask "Time zone (logs, dates) [$(host_timezone)]:" "$(host_timezone)")"
+  current_user=$(env_get "${PREFIX}_ADMIN_USER")
+  current_user="${current_user:-admin}"
+  env_set "${PREFIX}_ADMIN_USER" \
+    "$(ask "Username for the GUI [$current_user]:" "$current_user")"
+  if [ -n "$TTY" ]; then
+    while :; do
+      printf 'Password for the GUI (at least 12 characters: letters, digits, . _ -; empty = keep generated one): ' >/dev/tty
+      stty -echo </dev/tty 2>/dev/null || true
+      read -r pw </dev/tty || pw=""
+      stty echo </dev/tty 2>/dev/null || true
+      printf '\n' >/dev/tty
+      [ -n "$pw" ] || break
+      if [ "${#pw}" -ge 12 ] && printf '%s' "$pw" | grep -Eq '^[A-Za-z0-9._-]+$'; then
+        env_set "${PREFIX}_ADMIN_PASSWORD" "$pw"; ADMIN_PASSWORD_CHOSEN=1; break
+      fi
+      warn "At least 12 characters, only letters, digits, dot, underscore and minus."
+    done
+  fi
+  [ -n "$(env_get "${PREFIX}_ADMIN_PASSWORD")" ] || \
+    env_set "${PREFIX}_ADMIN_PASSWORD" "$(LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom | head -c 20)"
 }
 hook_before_first_start() {  # install, right before the first start
   :
 }
 hook_after_install() {       # install, after the first healthy start: e.g. create the first admin
-  info "Creating the admin account …"
-  admin_out=$($COMPOSE exec -T "$SERVICE" setpriv --reuid=1000 --regid=1000 \
-    --clear-groups python -m app.cli init-admin --if-missing 2>/dev/null || true)
-  case "$admin_out" in
-    *"password:"*)
-      printf '\n  First sign-in (shown once, not stored in .env):\n%s\n\n' "$admin_out"
-      info "Change it in Settings, or reset it with:"
-      info "  docker compose exec app setpriv --reuid=1000 --regid=1000 --clear-groups python -m app.cli set-password admin"
-      ;;
-    *)
-      info "An admin account already exists."
-      ;;
-  esac
+  username=$(env_get "${PREFIX}_ADMIN_USER")
+  if [ -n "$ADMIN_PASSWORD_CHOSEN" ]; then
+    info "Sign in as $username with the password you chose (${PREFIX}_ADMIN_PASSWORD in .env)."
+  else
+    printf '\n  Username: %s\n  Password for the GUI: %s\n\n' \
+      "$username" "$(env_get "${PREFIX}_ADMIN_PASSWORD")"
+  fi
+  info "To change it: edit ${PREFIX}_ADMIN_USER and ${PREFIX}_ADMIN_PASSWORD in .env, then: $COMPOSE up -d (this signs everyone out)"
 }
 hook_after_update() {        # update, after the app is healthy again
-  :
+  info "GUI login: $(env_get "${PREFIX}_ADMIN_USER") / $(env_get "${PREFIX}_ADMIN_PASSWORD") (plain text in .env)"
 }
 app_url() {                  # address shown to the user
   port=$(env_get "${PREFIX}_PORT"); port="${port:-$DEFAULT_PORT}"

@@ -22,11 +22,10 @@ Podcast Radio follows the contract in STANDARD.md, section 3:
   previous version with the data from before the update.
 - App-specific details: one container named `app` contains the FastAPI server, the feed
   worker and `ffmpeg`; there is no separate database container (SQLite and downloaded media
-  live under `./data`). `hook_after_install` creates the first admin via
-  `setpriv ... python -m app.cli init-admin --if-missing` and prints the one-time password;
-  there is no self-signed TLS mode, the app runs HTTP behind a reverse proxy (optional
-  `PODCAST_RADIO_COOKIE_SECURE=true`). The backup hook archives `./data`, `.env` and
-  `compose.yaml` while the container is stopped.
+  live under `./data`). `hook_configure_env` sets the GUI username and
+  `PODCAST_RADIO_ADMIN_PASSWORD` in `.env` (see ADR 0011); there is no self-signed TLS mode,
+  the app runs HTTP behind a reverse proxy (optional `PODCAST_RADIO_COOKIE_SECURE=true`). The
+  backup hook archives `./data`, `.env` and `compose.yaml` while the container is stopped.
 
 ## Consequences
 

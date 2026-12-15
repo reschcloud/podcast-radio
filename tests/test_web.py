@@ -10,8 +10,7 @@ from sqlalchemy import select
 
 from app import feeds, podcastsearch
 from app.db import SessionLocal
-from app.models import Episode, Station, User
-from app.security import hash_password
+from app.models import Episode, Station
 
 CSRF = re.compile(r'name="_csrf" value="([^"]+)"')
 
@@ -20,12 +19,6 @@ def _csrf(html: str) -> str:
     match = CSRF.search(html)
     assert match is not None
     return match.group(1)
-
-
-def _make_admin(username: str = "admin", password: str = "password12345") -> None:
-    with SessionLocal() as db:
-        db.add(User(username=username, password_hash=hash_password(password)))
-        db.commit()
 
 
 def _login(client, username: str = "admin", password: str = "password12345"):
@@ -57,7 +50,6 @@ def test_player_is_public_and_admin_requires_login(client):
 
 
 def test_login_and_station_management(client):
-    _make_admin()
     _login(client)
     page = client.get("/admin")
     assert page.status_code == 200
@@ -142,7 +134,6 @@ def test_login_and_station_management(client):
 
 
 def test_podcast_search_endpoint(client, monkeypatch):
-    _make_admin()
     _login(client)
     page = client.get("/admin/stations/new")
     assert "search-podcasts" in page.text
@@ -188,7 +179,6 @@ def test_podcast_search_endpoint(client, monkeypatch):
 def test_podcast_search_can_be_switched_off(client, monkeypatch):
     from app.config import get_settings
 
-    _make_admin()
     _login(client)
     monkeypatch.setattr(get_settings(), "podcast_search", False)
     page = client.get("/admin/stations/new")
@@ -200,7 +190,6 @@ def test_podcast_search_can_be_switched_off(client, monkeypatch):
 
 
 def test_feed_url_test_endpoint(client, monkeypatch):
-    _make_admin()
     _login(client)
     page = client.get("/admin/stations/new")
     token = _csrf(page.text)
@@ -251,39 +240,14 @@ def test_feed_url_test_endpoint(client, monkeypatch):
     assert no_csrf.status_code == 403
 
 
-def test_settings_password_change_and_logout(client):
-    _make_admin()
+def test_changing_admin_password_in_env_invalidates_session(client, monkeypatch):
+    from app.config import get_settings
+
     _login(client)
     settings_page = client.get("/admin/settings")
     assert settings_page.status_code == 200
     assert 'name="settings_theme"' in settings_page.text
-    token = _csrf(settings_page.text)
-
-    bad = client.post(
-        "/admin/settings/password",
-        data={
-            "_csrf": token,
-            "current_password": "wrong-password",
-            "new_password": "newpassword12345",
-            "confirm_password": "newpassword12345",
-        },
-        follow_redirects=True,
-    )
-    assert "current password is wrong" in bad.text.lower()
-
-    changed = client.post(
-        "/admin/settings/password",
-        data={
-            "_csrf": _csrf(bad.text),
-            "current_password": "password12345",
-            "new_password": "newpassword12345",
-            "confirm_password": "newpassword12345",
-        },
-        follow_redirects=False,
-    )
-    assert changed.status_code == 303
-    assert changed.headers["location"] == "/login"
-    # Old session no longer works.
+    monkeypatch.setattr(get_settings(), "admin_password", "brand-new-password-123")
     assert client.get("/admin", follow_redirects=False).status_code == 303
-    _login(client, password="newpassword12345")
+    _login(client, password="brand-new-password-123")
     assert client.get("/admin").status_code == 200

@@ -16,3 +16,4 @@ rewritten; a changed decision gets a new ADR that supersedes the old one.
 | [0008](0008-episode-limit-storage-mix.md) | Episode limit, storage guard and Mix station | accepted (storage guard amended by 0009) |
 | [0009](0009-storage-percentage-example-stations.md) | Storage percentage threshold, player warning and example stations | accepted |
 | [0010](0010-podcast-search.md) | Podcast search via Apple Podcasts | accepted |
+| [0011](0011-admin-credentials-env.md) | GUI credentials in .env, plain text | accepted |

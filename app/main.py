@@ -20,7 +20,6 @@ from .config import get_settings
 from .db import SessionLocal, run_migrations
 from .i18n import t
 from .mix import sync_mix_station
-from .models import User
 from .security import password_fingerprint, session_secret
 from .seed import seed_example_stations
 from .web import admin, auth, player
@@ -40,13 +39,14 @@ async def lifespan(app: FastAPI):
         level=getattr(logging, settings.log_level.upper(), logging.INFO),
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     )
-    if settings.using_default_secret:
-        message = (
-            "PODCAST_RADIO_SECRET_KEY is a default or shorter than 32 characters; "
-            "run setup.sh or set a strong secret in .env"
-        )
+    reasons = settings.insecure_reasons
+    if reasons:
+        message = "insecure configuration: " + "; ".join(reasons)
         if not settings.allow_insecure_defaults:
-            raise RuntimeError(message)
+            raise RuntimeError(
+                message
+                + " (set PODCAST_RADIO_ALLOW_INSECURE_DEFAULTS=true only for local development)"
+            )
         log.warning("%s (allowed by PODCAST_RADIO_ALLOW_INSECURE_DEFAULTS)", message)
     settings.ensure_dirs()
     run_migrations(settings)
@@ -107,18 +107,16 @@ def create_app() -> FastAPI:
             path = request.url.path
             if root and path.startswith(root):
                 path = path[len(root) :] or "/"
+            current = get_settings()
             user = None
-            uid = request.session.get("uid")
-            if uid is not None:
-                with SessionLocal() as db:
-                    user = db.get(User, uid)
-                    if user is None or request.session.get("pwf") != password_fingerprint(
-                        settings, user.password_hash
-                    ):
-                        request.session.clear()
-                        user = None
-                    else:
-                        db.expunge(user)
+            session_user = request.session.get("user")
+            if session_user:
+                if session_user == current.admin_user and request.session.get(
+                    "pwf"
+                ) == password_fingerprint(current):
+                    user = session_user
+                else:
+                    request.session.clear()
             request.state.user = user
             if not _is_public(path) and user is None:
                 target = f"{root}/login" if root else "/login"

@@ -21,6 +21,8 @@ class Settings(BaseSettings):
 
     data_dir: Path = Path("/data")
     secret_key: str = "insecure-change-me"
+    admin_user: str = "admin"
+    admin_password: str = "admin"
     listen_port: int = 8000
     tz: str = Field(
         default="Europe/Vienna",
@@ -92,6 +94,16 @@ class Settings(BaseSettings):
             raise ValueError("PODCAST_RADIO_SEARCH_COUNTRY must be a two-letter country code")
         return country
 
+    @field_validator("admin_user")
+    @classmethod
+    def _valid_admin_user(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("PODCAST_RADIO_ADMIN_USER must not be empty")
+        if len(value) > 128 or any(ord(char) < 32 for char in value):
+            raise ValueError("PODCAST_RADIO_ADMIN_USER contains invalid characters")
+        return value
+
     @property
     def zone(self) -> ZoneInfo:
         return ZoneInfo(self.tz)
@@ -129,6 +141,18 @@ class Settings(BaseSettings):
     @property
     def using_default_secret(self) -> bool:
         return self.secret_key in {"insecure-change-me", "change-me"} or len(self.secret_key) < 32
+
+    @property
+    def insecure_reasons(self) -> list[str]:
+        reasons: list[str] = []
+        if self.using_default_secret:
+            reasons.append("PODCAST_RADIO_SECRET_KEY is a default or shorter than 32 characters")
+        if self.admin_password in {"admin", "change-me", ""} or len(self.admin_password) < 12:
+            reasons.append(
+                "PODCAST_RADIO_ADMIN_PASSWORD is empty, 'admin', 'change-me' or shorter "
+                "than 12 characters"
+            )
+        return reasons
 
     def ensure_dirs(self) -> None:
         for path in (self.data_dir, self.media_dir, self.tmp_dir, self.backup_dir):
