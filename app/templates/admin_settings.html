@@ -1,11 +1,11 @@
 {% extends "base.html" %}
 {% block content %}
   <section class="card settings-section">
-    <fieldset class="choice-group">
-      <legend>{{ t("Theme") }}</legend>
-      <label class="choice"><input type="radio" name="settings_theme" value="auto" data-theme-choice> {{ mdi("theme-auto") }} {{ t("Auto") }}</label>
-      <label class="choice"><input type="radio" name="settings_theme" value="light" data-theme-choice> {{ mdi("theme-light") }} {{ t("Light") }}</label>
-      <label class="choice"><input type="radio" name="settings_theme" value="dark" data-theme-choice> {{ mdi("theme-dark") }} {{ t("Dark") }}</label>
+    <fieldset class="theme-switch">
+      <legend class="sr-only">{{ t("Theme") }}</legend>
+      <label><input type="radio" name="settings_theme" value="auto" data-theme-choice><span>{{ t("Auto") }}</span></label>
+      <label><input type="radio" name="settings_theme" value="dark" data-theme-choice><span>{{ t("Dark") }}</span></label>
+      <label><input type="radio" name="settings_theme" value="light" data-theme-choice><span>{{ t("Light") }}</span></label>
     </fieldset>
     <div class="field">
       <label for="language-select">{{ t("Language") }}</label>
