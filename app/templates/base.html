@@ -44,21 +44,25 @@
   </main>
 
   <footer class="footer">
-    <span class="footer-version">Podcast Radio {{ app_version }}</span>
-    {% set notice = update_notice() %}
-    {% if notice %}
-      <span class="footer-update update-hint" data-update-version="{{ notice.version }}">
-        <span class="update-dot"></span>
-        <span>{{ t("Version {version} is available.", version=notice.version) }}</span>
-        <a href="{{ notice.url }}" target="_blank" rel="noopener">{{ t("Release notes") }}</a>
-        <code>{{ notice.command }}</code>
-        <button type="button" class="icon-btn" id="dismiss-update" aria-label="{{ t('Dismiss') }}" title="{{ t('Dismiss') }}">{{ mdi("close") }}</button>
-      </span>
-    {% endif %}
-    {% if user %}
-      <span class="footer-links">
-        <a href="{{ repository_url }}" target="_blank" rel="noopener">GitHub</a>
-      </span>
+    {% if path == "/" %}
+      <span class="footer-version">{{ app_version }}</span>
+    {% else %}
+      <span class="footer-version">Podcast Radio {{ app_version }}</span>
+      {% set notice = update_notice() %}
+      {% if notice %}
+        <span class="footer-update update-hint" data-update-version="{{ notice.version }}">
+          <span class="update-dot"></span>
+          <span>{{ t("Version {version} is available.", version=notice.version) }}</span>
+          <a href="{{ notice.url }}" target="_blank" rel="noopener">{{ t("Release notes") }}</a>
+          <code>{{ notice.command }}</code>
+          <button type="button" class="icon-btn" id="dismiss-update" aria-label="{{ t('Dismiss') }}" title="{{ t('Dismiss') }}">{{ mdi("close") }}</button>
+        </span>
+      {% endif %}
+      {% if user %}
+        <span class="footer-links">
+          <a href="{{ repository_url }}" target="_blank" rel="noopener">GitHub</a>
+        </span>
+      {% endif %}
     {% endif %}
   </footer>
 

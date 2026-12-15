@@ -41,9 +41,13 @@ def test_healthz(client):
 
 
 def test_player_is_public_and_admin_requires_login(client):
+    from app import __version__
+
     response = client.get("/")
     assert response.status_code == 200
     assert "Podcast Radio" in response.text
+    footer = response.text.split('<footer class="footer">', 1)[1].split("</footer>", 1)[0]
+    assert footer.strip() == f'<span class="footer-version">{__version__}</span>'
     admin = client.get("/admin", follow_redirects=False)
     assert admin.status_code == 303
     assert admin.headers["location"].startswith("/login?next=")
