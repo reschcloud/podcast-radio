@@ -376,6 +376,34 @@ prune_backups() {
     | while read -r old; do rm -f "$old"; done
 }
 
+
+offer_remove_old_images() {  # offer_remove_old_images X.Y.Z: clean up old app image tags after update/rollback
+  current="$1"
+  current_ref="ghcr.io/$REPO:$current"
+  current_id=$($ENGINE image inspect -f '{{.Id}}' "$current_ref" 2>/dev/null) || current_id=""
+  [ -n "$current_id" ] || return 0
+  refs=$($ENGINE images --format '{{.Repository}}:{{.Tag}}' 2>/dev/null \
+    | grep -E "^ghcr.io/$REPO:" | grep -v ':<none>$' || true)
+  old_refs=""
+  for ref in $refs; do
+    id=$($ENGINE image inspect -f '{{.Id}}' "$ref" 2>/dev/null) || continue
+    [ "$id" = "$current_id" ] || old_refs="$old_refs $ref"
+  done
+  [ -n "$old_refs" ] || return 0
+  printf '\n  Old images of %s:\n' "$APP_NAME"
+  for ref in $old_refs; do printf '    %s\n' "$ref"; done
+  if confirm "Delete these old images now?" y; then
+    # shellcheck disable=SC2086  # refs are separate image references
+    if $ENGINE rmi $old_refs >/dev/null 2>&1; then
+      info "Old images removed."
+    else
+      warn "Some old images could not be removed (still in use?)."
+    fi
+  else
+    info "Old images kept."
+  fi
+}
+
 # ---------------------------------------------------------------- files of a release
 renew_self() {  # renew_self X.Y.Z: replace this script with the one of the release
   if ! curl -fsSL "$RAW/v$1/setup.sh" -o setup.sh.new 2>/dev/null || ! sh -n setup.sh.new 2>/dev/null \
@@ -500,6 +528,7 @@ cmd_update() {
     hook_after_update
     prune_backups
     printf '\n✓ Updated to %s: %s\n' "$target" "$(app_url)"
+    offer_remove_old_images "$target"
     return 0
   fi
   warn "$APP_NAME $target is not healthy."
@@ -534,6 +563,7 @@ cmd_rollback() {
   $COMPOSE up -d --remove-orphans
   wait_healthy || die "$APP_NAME $previous is not healthy either. Logs: $COMPOSE logs $SERVICE"
   printf '\n✓ Rolled back to %s: %s\n' "$previous" "$(app_url)"
+  offer_remove_old_images "$previous"
 }
 
 cmd_status() {

@@ -4,7 +4,7 @@ Instructions for coding agents working on Podcast Radio. This file is the single
 truth; `CLAUDE.md` only points here. Keep it current: when a command, an invariant or a
 convention changes, change it here in the same commit.
 
-Follows the reschcloud project standard 1.1
+Follows the reschcloud project standard 1.2
 (<https://github.com/reschcloud/project-template/blob/main/STANDARD.md>).
 
 ## Overview
