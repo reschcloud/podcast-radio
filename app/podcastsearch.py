@@ -31,6 +31,7 @@ class PodcastResult:
     author: str
     feed_url: str
     episode_count: int | None
+    genre: str
 
 
 def _headers() -> dict[str, str]:
@@ -74,6 +75,7 @@ def search_podcasts(
 
     raw_results = payload.get("results", []) if isinstance(payload, dict) else []
     results: list[PodcastResult] = []
+    seen_feeds: set[str] = set()
     if not isinstance(raw_results, list):
         return results
     for raw in raw_results:
@@ -85,14 +87,20 @@ def search_podcasts(
             continue
         if not isinstance(title, str) or not title.strip():
             continue
+        canonical_feed = feed_url.strip().rstrip("/")
+        if canonical_feed in seen_feeds:
+            continue
+        seen_feeds.add(canonical_feed)
         author = raw.get("artistName")
         count = raw.get("trackCount")
+        genre = raw.get("primaryGenreName")
         results.append(
             PodcastResult(
                 title=title.strip()[:200],
                 author=author.strip()[:200] if isinstance(author, str) else "",
                 feed_url=feed_url.strip()[:2000],
                 episode_count=count if isinstance(count, int) and count > 0 else None,
+                genre=genre.strip()[:100] if isinstance(genre, str) else "",
             )
         )
     return results[:MAX_RESULTS]

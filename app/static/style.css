@@ -509,6 +509,11 @@ input[aria-invalid="true"] { outline: 2px solid var(--err); }
 }
 .search-result-title { font-weight: var(--fw); }
 .search-result-meta { color: var(--muted); }
+.search-result-url {
+  font-family: var(--mono);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
 .form-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .switch {
   display: inline-flex;

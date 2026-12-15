@@ -151,6 +151,7 @@ def test_podcast_search_endpoint(client, monkeypatch):
         author="Demo Author",
         feed_url="https://example.org/feed.xml",
         episode_count=42,
+        genre="Tech",
     )
     monkeypatch.setattr(podcastsearch, "search_podcasts", lambda query: [result])
     response = client.post("/admin/stations/search", data={"_csrf": token, "query": "demo"})
@@ -163,6 +164,7 @@ def test_podcast_search_endpoint(client, monkeypatch):
             "author": "Demo Author",
             "feed_url": "https://example.org/feed.xml",
             "episode_count": 42,
+            "genre": "Tech",
         }
     ]
 

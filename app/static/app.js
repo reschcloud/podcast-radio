@@ -12,8 +12,17 @@
     messages = {};
   }
 
-  function tr(key) {
-    return Object.prototype.hasOwnProperty.call(messages, key) ? messages[key] : key;
+  function tr(key, params) {
+    var text = Object.prototype.hasOwnProperty.call(messages, key) ? messages[key] : key;
+    if (params) {
+      Object.keys(params).forEach(function (name) {
+        text = text.replace(
+          new RegExp("\\{" + name + "\\}", "g"),
+          String(params[name])
+        );
+      });
+    }
+    return text;
   }
 
   // ------------------------------------------------------------ appearance
@@ -172,11 +181,23 @@
         title.className = "search-result-title";
         title.textContent = result.title || "";
         button.appendChild(title);
-        if (result.author) {
+        var metaParts = [];
+        if (result.author) metaParts.push(result.author);
+        if (result.episode_count) {
+          metaParts.push(tr("{n} episodes", { n: result.episode_count }));
+        }
+        if (result.genre) metaParts.push(result.genre);
+        if (metaParts.length) {
           var meta = document.createElement("span");
           meta.className = "search-result-meta";
-          meta.textContent = result.author;
+          meta.textContent = metaParts.join(" · ");
           button.appendChild(meta);
+        }
+        if (result.feed_url) {
+          var feed = document.createElement("span");
+          feed.className = "search-result-url";
+          feed.textContent = result.feed_url;
+          button.appendChild(feed);
         }
         button.addEventListener("click", function () {
           selectPodcast(result);

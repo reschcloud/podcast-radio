@@ -26,6 +26,7 @@ def test_search_podcasts_parses_itunes_results():
                         "artistName": "Malik und Johnny",
                         "feedUrl": "https://audiodump.de/feed/mp3/",
                         "trackCount": 123,
+                        "primaryGenreName": "Comedy",
                     },
                     {
                         "collectionName": "No Feed",
@@ -35,6 +36,11 @@ def test_search_podcasts_parses_itunes_results():
                         "trackName": "Second Show",
                         "feedUrl": "https://example.org/second.xml",
                         "artistName": "",
+                    },
+                    {
+                        "collectionName": "Audiodump duplicate",
+                        "feedUrl": "https://audiodump.de/feed/mp3",
+                        "trackCount": 1,
                     },
                 ],
             },
@@ -47,7 +53,9 @@ def test_search_podcasts_parses_itunes_results():
     assert results[0].author == "Malik und Johnny"
     assert results[0].feed_url == "https://audiodump.de/feed/mp3/"
     assert results[0].episode_count == 123
+    assert results[0].genre == "Comedy"
     assert results[1].author == ""
+    assert results[1].genre == ""
     assert "media=podcast" in captured["url"]
     assert "entity=podcast" in captured["url"]
     assert "country=AT" in captured["url"]

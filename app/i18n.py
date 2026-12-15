@@ -86,6 +86,7 @@ JS_MESSAGES: tuple[str, ...] = (
     "Search failed. Try again.",
     "Enter at least 2 characters to search.",
     "Selected.",
+    "{n} episodes",
 )
 
 

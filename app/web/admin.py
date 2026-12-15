@@ -267,6 +267,7 @@ def station_search(
                     "author": result.author,
                     "feed_url": result.feed_url,
                     "episode_count": result.episode_count,
+                    "genre": result.genre,
                 }
                 for result in results
             ],

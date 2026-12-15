@@ -143,5 +143,6 @@
   "Download limit (kBit/s, 0 = unlimited)": "Download-Begrenzung (kBit/s, 0 = unbegrenzt)",
   "Storage reserve (MB)": "Speicherreserve (MB)",
   "Enter valid numbers for the stream settings.": "Bitte gültige Zahlen für die Stream-Einstellungen eingeben.",
-  "Bitrate and channels are configured in .env.": "Bitrate und Kanäle werden in der .env eingestellt."
+  "Bitrate and channels are configured in .env.": "Bitrate und Kanäle werden in der .env eingestellt.",
+  "{n} episodes": "{n} Folgen"
 }
