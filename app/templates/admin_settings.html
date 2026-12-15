@@ -41,7 +41,7 @@
     </form>
     <dl class="info-grid settings-info">
       <dt>{{ t("Bitrate") }}</dt>
-      <dd>{{ bitrate }} · {% if channels == 1 %}{{ t("1 channel") }}{% else %}{{ t("{n} channels", n=channels) }}{% endif %}</dd>
+      <dd>{{ bitrate }} · {% if channels == 1 %}{{ t("Mono") }}{% else %}{{ t("Stereo") }}{% endif %}</dd>
       <dt>{{ t("Prebuffer") }}</dt><dd>{{ prebuffer_seconds }} s</dd>
       <dt>{{ t("Feed refresh") }}</dt><dd>{{ refresh_minutes }} min</dd>
       <dt>{{ t("Disk space") }}</dt>

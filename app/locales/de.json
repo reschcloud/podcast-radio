@@ -141,7 +141,7 @@
   "Only active while the global option is enabled in Settings.": "Nur aktiv, solange die globale Option in den Einstellungen eingeschaltet ist.",
   "When storage is low, discard oldest episodes instead of pausing downloads": "Bei Speicherknappheit älteste Folgen verwerfen statt Downloads zu pausieren",
   "When enabled, each station can opt in or out of this behavior.": "Wenn eingeschaltet, kann jeder Sender dieses Verhalten ein- oder ausschalten.",
-  "1 channel": "1 Kanal",
-  "{n} channels": "{n} Kanäle",
-  "Bitrate, channels, prebuffer and feed refresh are configured in .env.": "Bitrate, Kanäle, Vorlaufpuffer und Feed-Aktualisierung werden in der .env eingestellt."
+  "Bitrate, channels, prebuffer and feed refresh are configured in .env.": "Bitrate, Kanäle, Vorlaufpuffer und Feed-Aktualisierung werden in der .env eingestellt.",
+  "Mono": "Mono",
+  "Stereo": "Stereo"
 }
