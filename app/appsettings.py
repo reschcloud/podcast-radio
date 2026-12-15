@@ -21,6 +21,7 @@ DEFAULTS: dict[str, str] = {
     "telegram_bot_token": "",
     "telegram_chat_id": "",
     "allow_private_networks": "false",
+    "show_now_playing": "false",
 }
 
 

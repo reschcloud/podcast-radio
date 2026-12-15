@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import threading
 from collections.abc import AsyncIterator
 
 from fastapi import APIRouter, Depends, Request
@@ -11,7 +10,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Str
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from .. import feeds
+from .. import activity, appsettings, feeds
 from ..config import get_settings
 from ..db import SessionLocal, get_db
 from ..i18n import t
@@ -22,25 +21,19 @@ from .common import render
 
 router = APIRouter()
 
-_active_streams = 0
-_streams_lock = threading.Lock()
-
 
 def active_streams() -> int:
-    return _active_streams
+    return activity.active_streams()
 
 
-async def _counted(stream: AsyncIterator[bytes]) -> AsyncIterator[bytes]:
+async def _counted(stream: AsyncIterator[bytes], station: str) -> AsyncIterator[bytes]:
     """Count a stream from its first byte until it ends or the listener disconnects."""
-    global _active_streams
-    with _streams_lock:
-        _active_streams += 1
+    activity.stream_started(station)
     try:
         async for chunk in stream:
             yield chunk
     finally:
-        with _streams_lock:
-            _active_streams -= 1
+        activity.stream_ended(station)
 
 
 @router.get("/", response_class=HTMLResponse)
@@ -73,7 +66,6 @@ def player_page(request: Request, db: Session = Depends(get_db)):
                 "id": station.id,
                 "slug": station.slug,
                 "title": station.title,
-                "description": station.description,
                 "ready": ready,
                 "pending": station_counts.get("pending", 0) + station_counts.get("downloading", 0),
                 "failed": station_counts.get("failed", 0),
@@ -95,7 +87,6 @@ def player_page(request: Request, db: Session = Depends(get_db)):
                 "id": mix.id,
                 "slug": mix.slug,
                 "title": t("Mix"),
-                "description": t("All stations that are on, in random order."),
                 "ready": len(mix_ready_ids),
                 "pending": mix_pending,
                 "failed": 0,
@@ -110,6 +101,7 @@ def player_page(request: Request, db: Session = Depends(get_db)):
         stations=items,
         switched_off=int(switched_off or 0),
         disk_low=feeds.storage_low(),
+        show_now_playing=appsettings.get_bool(db, "show_now_playing", False),
     )
 
 
@@ -128,7 +120,7 @@ def stream_station(slug: str):
     found = _playable_station(slug)
     if found is None:
         return PlainTextResponse("station not found or no episodes downloaded yet", 404)
-    if _active_streams >= get_settings().max_streams:
+    if active_streams() >= get_settings().max_streams:
         return PlainTextResponse(
             "too many listeners", status_code=503, headers={"Retry-After": "30"}
         )
@@ -138,7 +130,7 @@ def stream_station(slug: str):
         "Accept-Ranges": "none",
     }
     return StreamingResponse(
-        _counted(iter_stream(found[0])), media_type="audio/mpeg", headers=headers
+        _counted(iter_stream(found[0]), found[1]), media_type="audio/mpeg", headers=headers
     )
 
 

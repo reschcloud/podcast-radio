@@ -14,8 +14,9 @@ feeds, downloads and normalizes episodes, and streams each podcast as a continuo
 station with a browser player and a German/English admin GUI. One operator, small household
 installation.
 
-Stack: Python 3.12, FastAPI, Jinja2 (server-rendered, no frontend framework), SQLAlchemy 2 +
-SQLite + Alembic, ffmpeg/ffprobe, one Docker image from GHCR installed with `setup.sh`.
+Stack: Python 3.15 in container and CI (code stays compatible with 3.12+), FastAPI, Jinja2
+(server-rendered, no frontend framework), SQLAlchemy 2 + SQLite + Alembic, ffmpeg/ffprobe,
+one Docker image from GHCR installed with `setup.sh`.
 
 ## Commands
 
@@ -77,8 +78,11 @@ docker compose -f compose.yaml -f compose.dev.yaml run --rm --entrypoint pytest 
 - `app/worker.py` – single background thread: due feed refreshes, pending downloads, daily
   update check; restarts its loop after errors and reports progress for `/healthz`.
 - `app/web/` – routers (`player.py` public player, stream and now-playing endpoint,
-  `auth.py` login/logout, `admin.py` station/settings management) and `common.py` template helpers; templates in
-  `app/templates/`, static JS/CSS in `app/static/`.
+  `auth.py` login/logout, `admin.py` station/settings management and `/admin/activity`) and
+  `common.py` template helpers; templates in `app/templates/`, static JS/CSS in
+  `app/static/`.
+- `app/activity.py` – in-process live state for the top bar: running download, streams
+  per station, system load (ADR 0021).
 - `app/i18n.py` + `app/locales/de.json` – English message IDs, German catalog.
   `tests/test_i18n.py` fails on missing, unused or placeholder-mismatched entries.
 - `app/podcastsearch.py` – server-side podcast search via the public Apple Podcasts (iTunes
@@ -190,11 +194,17 @@ docker compose -f compose.yaml -f compose.dev.yaml run --rm --entrypoint pytest 
   media and pre-migration backups. `setup.sh update` archives all of `data/`.
 - **Never commit `.env`, secrets, `data/`, `backups/` or real personal data.** The repo is
   public: no absolute or personal paths, user or server names in tracked files.
-- **Status dots in the top bar** (`app/web/common.py:_status_indicators`, ADR 0015): only
-  for a signed-in operator, link to the station list; orange if pending/downloading
-  episodes exist, an update is available or episodes were pruned in the last 24 hours; red
+- **Status dots in the top bar** (`app/web/common.py:status_indicators`, ADR 0015, 0021):
+  only for a signed-in operator, link to the station list; orange if downloads wait while
+  none runs, an update is available or episodes were pruned in the last 24 hours; red
   if storage is low and downloads are blocked (global prune off, no eligible episode, or
   pruning cannot free enough). The tooltip lists the active reasons.
+- **Activity icons** (`app/activity.py`, ADR 0021): arrow down for the running download
+  (`feeds.download_episode` reports start, progress, conversion, end), arrow up for
+  running streams (counted per station in `player._counted`), speedometer at 90 % CPU load
+  or memory. In-process state only; `GET /admin/activity` feeds the 10-second poll in
+  `app.js`. Episodes in `downloading` state reload the station page; its progress line
+  comes from `/admin/stations/{id}/status`.
 - **Telegram notifications** (ADR 0015) never log the bot token (`httpx`/`httpcore`
   loggers are set to WARNING in lifespan) and never send it to the browser: the settings
   field is write-only (empty keeps the stored token). `notify_disruption` throttles repeated
@@ -218,8 +228,9 @@ docker compose -f compose.yaml -f compose.dev.yaml run --rm --entrypoint pytest 
   (login, CSRF, station CRUD and on/off, feed URL test endpoint, confirmation page,
   settings), the update check, episode limit/storage/pruning/mix features, Telegram
   notifications (`test_notify.py`), preflight, migrations against the models, podcast
-  search, limits and safeguards (`test_hardening.py`: private addresses, size caps,
-  retries, login limit, health check, stream limit, secure cookie) and i18n catalog sync.
+  search, activity icons (`test_activity.py`), limits and safeguards
+  (`test_hardening.py`: private addresses, size caps, retries, login limit, health check,
+  stream limit, secure cookie) and i18n catalog sync.
 - Async generators are tested with `asyncio.run(...)`; no extra plugin.
 - Tests set `PODCAST_RADIO_*` env in `tests/conftest.py` before importing app modules and
   use a fresh temporary `data/` directory per test (engine/settings reset in fixtures).

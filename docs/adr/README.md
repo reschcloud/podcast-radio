@@ -20,9 +20,10 @@ rewritten; a changed decision gets a new ADR that supersedes the old one.
 | [0012](0012-storage-reserve-default-500.md) | Storage reserve default back to 500 MB | superseded by 0014 |
 | [0013](0013-prune-oldest-on-low-storage.md) | Prune oldest episodes on low storage (global and per station; limit: see 0016) | accepted |
 | [0014](0014-runtime-settings-gui.md) | Runtime settings in the GUI (database), not .env | accepted |
-| [0015](0015-telegram-notifications-status-dots.md) | Telegram notifications and status dots | accepted |
+| [0015](0015-telegram-notifications-status-dots.md) | Telegram notifications and status dots (orange dot: see 0021) | accepted |
 | [0016](0016-prune-only-when-it-helps.md) | Prune only when it can free enough storage | accepted |
 | [0017](0017-outbound-fetch-limits.md) | Limits for feeds and audio from third parties | accepted |
 | [0018](0018-download-retries.md) | Automatic retries for temporary download errors | accepted |
 | [0019](0019-async-streaming.md) | Asynchronous streaming, listener limit and bounded playlist | accepted |
 | [0020](0020-container-hardening.md) | Container hardening and trusted proxies | accepted |
+| [0021](0021-top-bar-activity-icons.md) | Activity icons in the top bar (download, streams, load) | accepted |

@@ -279,9 +279,9 @@ def test_status_dots_for_pending_and_storage_limit(client, monkeypatch):
     _login(client)
     page = client.get("/")
     assert "status-dots" in page.text
-    assert "status-dot orange" in page.text
+    assert 'status-dot orange"></span>' in page.text
     assert "1 download pending" in page.text
-    assert "status-dot red" not in page.text
+    assert 'status-dot red" hidden' in page.text
 
     monkeypatch.setattr(
         feeds,
@@ -297,7 +297,7 @@ def test_status_dots_for_pending_and_storage_limit(client, monkeypatch):
         ),
     )
     page = client.get("/")
-    assert "status-dot red" in page.text
+    assert 'status-dot red"></span>' in page.text
     assert "Storage is full" in page.text
 
 
@@ -315,7 +315,7 @@ def test_status_dot_for_update_notice(client, monkeypatch):
     )
     _login(client)
     page = client.get("/")
-    assert "status-dot orange" in page.text
+    assert 'status-dot orange"></span>' in page.text
     assert "Version 9.9.9 is available." in page.text
 
 
@@ -331,7 +331,7 @@ def test_status_dot_for_recently_pruned_episodes(client, monkeypatch):
         db.commit()
     _login(client)
     page = client.get("/")
-    assert "status-dot orange" in page.text
+    assert 'status-dot orange"></span>' in page.text
     assert "2 episodes deleted because storage is low" in page.text
 
 

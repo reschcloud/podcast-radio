@@ -29,7 +29,7 @@ import httpx
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import __version__, appsettings, notify
+from . import __version__, activity, appsettings, notify
 from .config import Settings, get_settings
 from .db import SessionLocal
 from .models import Episode, Station, utcnow
@@ -738,6 +738,7 @@ def download_episode(episode_id: int, *, client: httpx.Client | None = None) -> 
     src = settings.tmp_dir / f"{uuid.uuid4().hex}.source"
     dst_tmp = settings.tmp_dir / f"{uuid.uuid4().hex}.mp3"
     final_dir = settings.media_dir / str(station_id)
+    activity.download_started(episode_id, episode_title, station_title)
     try:
         owns_client = client is None
         if client is None:
@@ -755,6 +756,8 @@ def download_episode(episode_id: int, *, client: httpx.Client | None = None) -> 
                     deadline = max(deadline, time.monotonic() + 2 * planned + 600)
                 since_check = 0
                 received = 0
+                total = int(length) if length.isdigit() else 0
+                activity.download_progress(0, total)
                 with src.open("wb") as handle:
                     for chunk in throttled_chunks(response, download_limit_kbps):
                         handle.write(chunk)
@@ -766,6 +769,7 @@ def download_episode(episode_id: int, *, client: httpx.Client | None = None) -> 
                             raise TransientDownloadError("download took too long")
                         if since_check >= 1024 * 1024:
                             since_check = 0
+                            activity.download_progress(received, total)
                             if storage_low(settings):
                                 raise StorageLowError(
                                     f"{storage_error_message(settings)} during download"
@@ -775,6 +779,7 @@ def download_episode(episode_id: int, *, client: httpx.Client | None = None) -> 
                 client.close()
         if src.stat().st_size == 0:
             raise RuntimeError("downloaded file is empty")
+        activity.download_phase("transcode")
         _transcode(
             src,
             dst_tmp,
@@ -847,6 +852,7 @@ def download_episode(episode_id: int, *, client: httpx.Client | None = None) -> 
             )
         return False
     finally:
+        activity.download_finished()
         src.unlink(missing_ok=True)
         dst_tmp.unlink(missing_ok=True)
 

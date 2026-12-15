@@ -12,7 +12,7 @@ from fastapi import HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
-from .. import __version__, i18n, updatecheck
+from .. import __version__, activity, i18n, updatecheck
 from ..config import get_settings
 from ..i18n import t
 from ..icons import mdi
@@ -97,7 +97,7 @@ templates.env.globals["update_command"] = updatecheck.UPDATE_COMMAND
 templates.env.globals["repository_url"] = updatecheck.REPOSITORY_URL
 
 
-def _status_indicators() -> dict:
+def status_indicators() -> dict:
     from sqlalchemy import func, select
 
     from .. import appsettings, feeds
@@ -141,12 +141,16 @@ def _status_indicators() -> dict:
         shortfall, eligible = feeds.prune_shortfall()
         storage_blocked = not prune_enabled or eligible == 0 or eligible < shortfall
     notice = updatecheck.notice()
+    download = activity.current_download()
+    # While a download runs, the arrow icon shows the queue; the dot only shows waiting
+    # downloads (retry wait, low storage) that do not move.
+    waiting = pending if download is None else 0
     parts: list[str] = []
     if storage_blocked:
         parts.append(t("Storage is full. The app cannot download new episodes."))
-    if pending:
+    if waiting:
         parts.append(
-            t("1 download pending") if pending == 1 else t("{n} downloads pending", n=pending)
+            t("1 download pending") if waiting == 1 else t("{n} downloads pending", n=waiting)
         )
     if pruned_recent:
         parts.append(
@@ -157,10 +161,69 @@ def _status_indicators() -> dict:
     if notice is not None:
         parts.append(t("Version {version} is available.", version=notice.version))
     return {
-        "orange": pending > 0 or notice is not None or pruned_recent,
+        "orange": waiting > 0 or notice is not None or pruned_recent,
         "red": storage_blocked,
         "tooltip": " · ".join(parts),
+        "activity": _activity_indicators(download, pending),
     }
+
+
+def download_description(download: dict) -> str:
+    """One line about the running download, e.g. for the top bar and the station page."""
+    names = {"episode": download["episode"], "station": download["station"]}
+    if download["phase"] == "transcode":
+        return t("Converting {episode} ({station}) to MP3", **names)
+    if download["total"] > 0:
+        return t(
+            "Downloading {episode} ({station}): {percent} % of {total}",
+            **names,
+            percent=min(100, int(download["received"] * 100 / download["total"])),
+            total=human_bytes(download["total"]),
+        )
+    return t(
+        "Downloading {episode} ({station}): {received}",
+        **names,
+        received=human_bytes(download["received"]),
+    )
+
+
+def _activity_indicators(download: dict | None, pending: int) -> dict:
+    """Top bar icons: running download, outgoing streams, high system load."""
+    result: dict[str, dict] = {}
+
+    tip = ""
+    if download is not None:
+        tip = download_description(download)
+        others = max(0, pending - 1)
+        if others == 1:
+            tip += " · " + t("1 more episode waits")
+        elif others > 1:
+            tip += " · " + t("{n} more episodes wait", n=others)
+    result["download"] = {"active": download is not None, "tooltip": tip}
+
+    streams = activity.streams_by_station()
+    count = sum(n for _, n in streams)
+    tip = ""
+    if count:
+        listing = ", ".join(f"{name} ({n})" for name, n in streams)
+        tip = (
+            t("1 stream: {stations}", stations=listing)
+            if count == 1
+            else t("{n} streams: {stations}", n=count, stations=listing)
+        )
+    result["streams"] = {"active": count > 0, "tooltip": tip}
+
+    load = activity.system_load()
+    tip = ""
+    if load.busy:
+        parts = [t("High system load.")]
+        if load.cpu_percent is not None:
+            parts.append(t("CPU load: {n} %", n=load.cpu_percent))
+        if load.memory_percent is not None:
+            parts.append(t("Memory in use: {n} %", n=load.memory_percent))
+        tip = " · ".join(parts)
+    result["load"] = {"active": load.busy, "tooltip": tip}
+    return result
 
 
 def ensure_csrf(request: Request) -> str:
@@ -236,7 +299,7 @@ def render(request: Request, name: str, *, status_code: int = 200, **context) ->
     context.setdefault("podcast_search_enabled", get_settings().podcast_search)
     # Status dots are for the operator only; listeners cannot act on them.
     if context["user"]:
-        context.setdefault("status", _status_indicators())
+        context.setdefault("status", status_indicators())
     else:
         context.setdefault("status", None)
     return templates.TemplateResponse(

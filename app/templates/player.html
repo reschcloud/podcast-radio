@@ -13,23 +13,16 @@
                   data-now-url="{{ root }}/stream/{{ station.slug }}/now"
                   data-title="{{ station.title }}"
                   aria-pressed="false"
-                  {% if station.ready == 0 %}disabled aria-describedby="station-note-{{ station.id }}"{% endif %}>
+                  {% if station.ready == 0 %}disabled
+                  title="{% if station.pending > 0 %}{{ t('Downloading the first episodes…') }}{% else %}{{ t('No episodes yet.') }}{% endif %}"{% endif %}>
             <span class="station-name">{{ station.title }}</span>
-            {% if station.ready == 0 %}
-              <span class="station-note" id="station-note-{{ station.id }}">
-                {% if station.pending > 0 %}{{ t("Downloading the first episodes…") }}{% else %}{{ t("No episodes yet.") }}{% endif %}
-              </span>
-            {% elif station.is_mix %}
-              <span class="station-note">{{ station.description }}</span>
-            {% endif %}
           </button>
         </div>
       {% endfor %}
     </div>
     <div class="player-bar">
-      <p class="player-status" id="player-status" role="status" aria-live="polite">{{ t("Select a station to listen.") }}</p>
-      <p class="now-playing" id="now-playing" hidden></p>
-      <button type="button" class="btn-ghost" id="stop-button" hidden>{{ mdi("pause") }} {{ t("Stop") }}</button>
+      <p class="player-status" id="player-status" role="status" aria-live="polite" hidden></p>
+      {% if show_now_playing %}<p class="now-playing" id="now-playing" hidden></p>{% endif %}
     </div>
     <audio id="player" preload="none" hidden></audio>
   {% else %}

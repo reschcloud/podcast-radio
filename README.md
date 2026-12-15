@@ -48,15 +48,17 @@ und ihren Daten zurück.
   löschen.
 - **Verwalten im Browser:** Sender ein- und ausschalten, bearbeiten, aktualisieren, Downloads
   wiederholen und löschen. Beim Hinzufügen nach Namen in Apple Podcasts suchen (auf dem
-  Server, abschaltbar) und die Feed-URL testen. Die Senderseite zeigt den Stand der
-  Downloads und aktualisiert sich selbst, solange Folgen herunterladen.
+  Server, abschaltbar); die Auswahl eines Treffers prüft die Feed-URL sofort. Die
+  Senderseite zeigt den Stand der Downloads mit Fortschritt und aktualisiert sich selbst,
+  bis der Feed gelesen ist und alle Folgen heruntergeladen sind.
 - **Stabile Wiedergabe:** Die App wandelt alle Folgen in ein MP3-Format mit fester Bitrate
   (Standard 96 kBit/s mono). Beim Verbinden sendet der Server einen Vorlaufpuffer (Standard
   30 Sekunden), danach in Echtzeit. Bricht die Verbindung ab, verbindet sich der Player
   automatisch neu.
-- **Player fürs Handy:** Sender antippen zum Hören, nochmals antippen oder **Stopp** zum
-  Beenden. Der Player zeigt die laufende Folge, auch auf dem Sperrbildschirm und im Auto
-  (Media Session).
+- **Player fürs Handy:** Sender antippen zum Hören, nochmals antippen zum Beenden. Ein
+  Leuchten zeigt Puffern und Wiedergabe; Text erscheint nur bei Problemen. Der
+  Sperrbildschirm und das Auto zeigen die laufende Folge (Media Session); im Player selbst
+  ist das in den Einstellungen einschaltbar.
 - **Eine Live-Zeitleiste pro Sender:** Alle hören dieselbe gemischte Reihenfolge und Stelle.
 - **Mix-Sender:** Sind mehr als ein Sender eingeschaltet, erscheint der Sender **Mix** mit
   allen Folgen aller eingeschalteten Sender in zufälliger Reihenfolge.
@@ -70,8 +72,14 @@ und ihren Daten zurück.
 - **Telegram-Benachrichtigungen:** Bei Feed- und Download-Fehlern, wenig Speicherplatz und
   gelöschten Folgen sendet die App eine Nachricht. Bot-Token und Chat-ID in den
   Einstellungen eintragen; dort gibt es eine Anleitung und eine Testnachricht.
-- **Statuspunkte:** Angemeldet zeigt ein Punkt oben rechts offene Downloads und neue
-  Versionen (orange) oder blockierte Downloads (rot).
+- **Statuspunkte und Aktivität:** Angemeldet zeigt die Kopfzeile oben rechts:
+  - Pfeil nach unten: ein Download läuft (Tooltip: Folge, Sender, Fortschritt, wartende
+    Folgen).
+  - Pfeil nach oben: Streams laufen (Tooltip: Anzahl je Sender).
+  - Tacho: CPU-Last oder Arbeitsspeicher bei 90 % oder mehr.
+  - Punkt: wartende Downloads und neue Versionen (orange) oder blockierte Downloads (rot).
+
+  Die Anzeige aktualisiert sich alle 10 Sekunden.
 - **Keine Inhalte von Dritten im Browser**, Oberfläche auf Deutsch und Englisch, helles und
   dunkles Design.
 
@@ -288,6 +296,11 @@ docker compose logs --tail 100 app
   automatisch.
 - **Passwort vergessen:** `PODCAST_RADIO_ADMIN_PASSWORD` in `.env` ändern und
   `docker compose up -d` ausführen. Das meldet alle Sitzungen ab.
+- **Meldung „Your kernel does not support memory limit capabilities …“:** Der Kernel hat
+  die Speicher-cgroup ausgeschaltet (Standard bei Raspberry Pi OS). Docker ignoriert dann
+  das Speicherlimit aus `compose.yaml`; die App läuft normal. Um das Limit zu nutzen,
+  `cgroup_enable=memory` an die Zeile in `/boot/firmware/cmdline.txt` anhängen und den
+  Pi neu starten.
 - **Zustand „unhealthy“:** `/healthz` meldet einen Fehler, wenn die Datenbank nicht
   erreichbar ist oder die Hintergrundarbeit 15 Minuten keinen Fortschritt macht. Das Log
   zeigt den Grund; `docker compose restart` startet die App neu.

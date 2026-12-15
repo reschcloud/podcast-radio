@@ -74,10 +74,6 @@ def negotiate(preference: str | None, accept_language: str | None) -> str:
 
 
 JS_MESSAGES: tuple[str, ...] = (
-    "Connecting…",
-    "Buffering…",
-    "Live",
-    "Stopped. Select a station to listen again.",
     "The browser blocked the start. Select the station again.",
     "Now: {title}",
     "Connection lost. Connecting again…",

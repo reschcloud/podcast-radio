@@ -179,11 +179,28 @@ main:focus { outline: none; }
   border-radius: 999px;
   cursor: pointer;
 }
-.status-dots:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.download-progress { display: block; margin-top: 4px; }
+.activity { display: inline-flex; align-items: center; gap: 2px; }
+.top-indicator {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
+  color: var(--muted);
+}
+.top-indicator[data-activity="download"],
+.top-indicator[data-activity="streams"] { color: var(--accent); }
+.top-indicator[data-activity="load"] { color: var(--warn-text); }
+.status-dots:focus-visible,
+.top-indicator:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .status-dot { display: block; width: 9px; height: 9px; border-radius: 50%; }
 .status-dot.orange { background: var(--warn); }
 .status-dot.red { background: var(--err); }
-.status-dots::after {
+.status-dots::after,
+.top-indicator::after {
   content: attr(data-tooltip);
   position: absolute;
   top: calc(100% + 6px);
@@ -209,7 +226,10 @@ main:focus { outline: none; }
 }
 .status-dots:hover::after,
 .status-dots:focus::after,
-.status-dots:focus-visible::after {
+.status-dots:focus-visible::after,
+.top-indicator:hover::after,
+.top-indicator:focus::after,
+.top-indicator:focus-visible::after {
   opacity: 1;
   visibility: visible;
   transform: none;
@@ -309,7 +329,7 @@ button:disabled, .btn:disabled {
 @media (hover: hover) {
   .footer a:hover { color: var(--text); }
 }
-.footer-version { position: relative; text-align: center; }
+.footer-version { display: inline-flex; align-items: center; gap: 8px; }
 .footer-update {
   display: inline-flex;
   flex-wrap: wrap;
@@ -327,7 +347,6 @@ button:disabled, .btn:disabled {
   border-radius: 50%;
   background: var(--accent);
 }
-.footer-links { position: absolute; right: 20px; }
 
 /* ---------------------------------------------------------------- Badges */
 
@@ -452,8 +471,6 @@ button:disabled, .btn:disabled {
 .station-btn:disabled { opacity: .5; cursor: not-allowed; }
 .station-btn { flex-direction: column; gap: 2px; }
 .station-name { font-weight: var(--fw); }
-.station-note { color: var(--muted); }
-.station-meta { color: var(--muted); }
 .player-bar {
   display: grid;
   justify-items: center;
@@ -463,7 +480,7 @@ button:disabled, .btn:disabled {
   margin: 4px auto 0;
   text-align: center;
 }
-.player-status { color: var(--muted); }
+.player-status { color: var(--warn-text); }
 .now-playing { overflow-wrap: anywhere; }
 
 /* ---------------------------------------------------------------- Lists & tables */
@@ -482,7 +499,8 @@ button:disabled, .btn:disabled {
 @media (hover: hover) {
   .station-link:hover { color: var(--accent); }
 }
-.station-meta, .station-stats { overflow-wrap: anywhere; }
+.station-stats { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.station-refresh { overflow-wrap: anywhere; }
 .storage-line { margin: -8px 0 12px; }
 .row-actions, .action-row { display: flex; flex-wrap: wrap; gap: 6px; }
 .action-row { margin-top: 14px; }
@@ -710,7 +728,6 @@ progress { width: 100%; max-width: 320px; height: 8px; accent-color: var(--accen
   .info-grid { grid-template-columns: 1fr; gap: 2px; }
   .info-grid dd { margin-bottom: 8px; }
   .appearance-grid, .runtime-grid { grid-template-columns: 1fr; }
-  .footer-links { position: static; }
   .btn, .btn-ghost, .btn-danger, .icon-btn { min-height: 44px; }
   input[type="text"], input[type="url"], input[type="password"], input[type="search"], input[type="number"], select { font-size: 16px; }
 }

@@ -29,19 +29,15 @@
                 <span class="badge" data-tone="idle"><span class="dot"></span>{{ t("Off") }}</span>
               {% endif %}
             </div>
-            <div class="station-meta muted">
-              {% if station.ready > 0 %}
-                {% if station.ready == 1 %}{{ t("1 episode downloaded") }}{% else %}{{ t("{n} episodes downloaded", n=station.ready) }}{% endif %}
-              {% else %}
-                {{ t("No episodes downloaded yet.") }}
-              {% endif %}
+            <div class="station-stats">
+              <span class="badge" data-tone="{{ 'ok' if station.ready else 'muted' }}">{{ mdi("check", 14) }} {{ t("{ready} ready", ready=station.ready) }}</span>
               {% if station.pending > 0 %}
-                · {% if station.pending == 1 %}{{ t("1 episode is downloading") }}{% else %}{{ t("{n} episodes are downloading", n=station.pending) }}{% endif %}
+                <span class="badge" data-tone="accent">{{ mdi("download-active", 14) }} {{ t("{pending} pending", pending=station.pending) }}</span>
               {% endif %}
               {% if station.failed > 0 %}
-                · {% if station.failed == 1 %}{{ t("1 episode failed") }}{% else %}{{ t("{n} episodes failed", n=station.failed) }}{% endif %}
+                <span class="badge" data-tone="error">{{ mdi("alert", 14) }} {{ t("{failed} failed", failed=station.failed) }}</span>
               {% endif %}
-              · {{ t("Last refresh: {when}", when=station.last_refresh_at|ago) }}
+              <span class="station-refresh muted">{{ t("Last refresh: {when}", when=station.last_refresh_at|ago) }}</span>
             </div>
             {% if station.last_error %}
               <div class="error-text">{{ t("The last feed refresh failed. Open the station to see the error.") }}</div>

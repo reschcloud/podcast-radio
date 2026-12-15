@@ -90,8 +90,9 @@
   var testButton = document.getElementById("test-feed-url");
   var feedUrlInput = document.getElementById("feed_url");
   var feedTestResult = document.getElementById("feed-url-result");
+  var runFeedTest = null;
   if (testButton && feedUrlInput && feedTestResult) {
-    testButton.addEventListener("click", function () {
+    runFeedTest = function () {
       var url = feedUrlInput.value.trim();
       var form = testButton.closest("form");
       var csrfInput = form ? form.querySelector('input[name="_csrf"]') : null;
@@ -144,7 +145,8 @@
         .finally(function () {
           testButton.disabled = false;
         });
-    });
+    };
+    testButton.addEventListener("click", runFeedTest);
   }
 
   // ------------------------------------------------------------ podcast search
@@ -174,6 +176,8 @@
       if (feedTestResult) feedTestResult.hidden = true;
       clearSearchResults();
       setSearchStatus(tr("Selected."), "ok");
+      // Check the feed at once; the operator does not have to start the test.
+      if (runFeedTest && result.feed_url) runFeedTest();
     };
     var renderSearchResults = function (results) {
       searchResults.innerHTML = "";
@@ -293,9 +297,11 @@
         formDirty = true;
       });
     });
-    var known = ["ready", "pending", "failed", "total"].map(function (key) {
-      return counts.getAttribute("data-" + key);
+    var KEYS = ["ready", "pending", "downloading", "failed", "total", "refreshed"];
+    var known = KEYS.map(function (key) {
+      return counts.getAttribute("data-" + key) || "";
     }).join("/");
+    var progress = document.getElementById("download-progress");
     var polls = 0;
     var poll = function () {
       polls += 1;
@@ -309,20 +315,89 @@
         })
         .then(function (data) {
           if (!data || !data.ok) return;
-          var now = [data.ready, data.pending, data.failed, data.total].join("/");
+          data.refreshed = data.last_refresh_at || "";
+          var now = KEYS.map(function (key) {
+            return String(data[key] === undefined || data[key] === null ? "" : data[key]);
+          }).join("/");
           if (now !== known && !formDirty) {
             window.location.reload();
             return;
           }
-          if (data.pending > 0 || data.total === 0) window.setTimeout(poll, 5000);
+          if (progress) {
+            progress.hidden = !data.progress;
+            progress.textContent = data.progress || "";
+          }
+          // Poll faster while a download runs, so the progress moves.
+          if (data.downloading > 0) window.setTimeout(poll, 2000);
+          else if (data.pending > 0 || data.total === 0) window.setTimeout(poll, 5000);
         })
         .catch(function () {
           window.setTimeout(poll, 15000);
         });
     };
-    if (counts.getAttribute("data-pending") !== "0" || counts.getAttribute("data-total") === "0") {
-      window.setTimeout(poll, 5000);
+    if (
+      counts.getAttribute("data-pending") !== "0" ||
+      counts.getAttribute("data-total") === "0" ||
+      counts.getAttribute("data-refreshed") === ""
+    ) {
+      window.setTimeout(poll, 2000);
     }
+  }
+
+  // ------------------------------------------------------------ top bar activity
+  // Download, stream and load icons and the status dots follow the server every 10 s
+  // while the page is visible.
+  var activityBox = document.getElementById("activity");
+  if (activityBox && window.fetch) {
+    var setIndicator = function (element, active, tooltip) {
+      if (!element) return;
+      element.hidden = !active;
+      element.setAttribute("data-tooltip", tooltip || "");
+      element.setAttribute("aria-label", tooltip || "");
+    };
+    var applyActivity = function (data) {
+      ["download", "streams", "load"].forEach(function (key) {
+        var item = data.activity && data.activity[key];
+        setIndicator(
+          activityBox.querySelector('[data-activity="' + key + '"]'),
+          Boolean(item && item.active),
+          item ? item.tooltip : ""
+        );
+      });
+      var dots = activityBox.querySelector(".status-dots");
+      setIndicator(dots, Boolean(data.tooltip), data.tooltip);
+      if (dots) {
+        var orange = dots.querySelector(".status-dot.orange");
+        var red = dots.querySelector(".status-dot.red");
+        if (orange) orange.hidden = !data.orange;
+        if (red) red.hidden = !data.red;
+      }
+    };
+    var activityTimer = null;
+    var pollActivity = function () {
+      activityTimer = null;
+      if (document.hidden) return;
+      fetch(activityBox.getAttribute("data-url"), {
+        credentials: "same-origin",
+        headers: { Accept: "application/json" },
+      })
+        .then(function (response) {
+          var type = response.headers.get("Content-Type") || "";
+          return response.ok && type.indexOf("json") !== -1 ? response.json() : null;
+        })
+        .then(function (data) {
+          if (!data) return; // signed out: stop
+          applyActivity(data);
+          activityTimer = window.setTimeout(pollActivity, 10000);
+        })
+        .catch(function () {
+          activityTimer = window.setTimeout(pollActivity, 30000);
+        });
+    };
+    activityTimer = window.setTimeout(pollActivity, 10000);
+    document.addEventListener("visibilitychange", function () {
+      if (!document.hidden && !activityTimer) pollActivity();
+    });
   }
 
   // ------------------------------------------------------------ update hint
@@ -355,7 +430,6 @@
   var audio = document.getElementById("player");
   var statusElement = document.getElementById("player-status");
   var nowElement = document.getElementById("now-playing");
-  var stopButton = document.getElementById("stop-button");
   var media = "mediaSession" in navigator ? navigator.mediaSession : null;
   var stationButtons = Array.prototype.slice.call(
     document.querySelectorAll(".station-btn")
@@ -372,8 +446,11 @@
   var nowTimer = null;
   var switchedAt = 0;
 
+  // The player shows text only for problems; the glow shows buffering and playing.
   function setStatus(key) {
-    if (statusElement) statusElement.textContent = tr(key);
+    if (!statusElement) return;
+    statusElement.textContent = key ? tr(key) : "";
+    statusElement.hidden = !key;
   }
 
   function setGlowState(state) {
@@ -485,9 +562,8 @@
     glowState = null;
     markActive(null);
     currentStation = null;
-    if (stopButton) stopButton.hidden = true;
     if (nowElement) nowElement.hidden = true;
-    setStatus("Stopped. Select a station to listen again.");
+    setStatus("");
     setPlaybackState("paused");
   }
 
@@ -505,7 +581,6 @@
             glowState = null;
             markActive(null);
             currentStation = null;
-            if (stopButton) stopButton.hidden = true;
             setStatus("The browser blocked the start. Select the station again.");
           } else {
             scheduleReconnect();
@@ -549,8 +624,7 @@
     currentStation = button;
     lastStation = button;
     markActive(button);
-    if (stopButton) stopButton.hidden = false;
-    setStatus("Connecting…");
+    setStatus("");
     setGlowState("buffering");
     showNowPlaying(button.getAttribute("data-title") || "", "");
     startPlayback();
@@ -566,7 +640,6 @@
       }
     });
   });
-  if (stopButton) stopButton.addEventListener("click", stopPlayback);
 
   function firstPlayable() {
     for (var i = 0; i < stationButtons.length; i += 1) {
@@ -596,7 +669,7 @@
       stallTimer = null;
     }
     setGlowState("playing");
-    setStatus("Live");
+    setStatus("");
     setPlaybackState("playing");
     refreshNowPlaying();
   });
@@ -610,13 +683,11 @@
   });
   audio.addEventListener("waiting", function () {
     if (!currentStation || !wantPlay) return;
-    setStatus("Buffering…");
     setGlowState("buffering");
     armStallTimer();
   });
   audio.addEventListener("stalled", function () {
     if (!currentStation || !wantPlay) return;
-    setStatus("Buffering…");
     setGlowState("buffering");
     armStallTimer();
   });

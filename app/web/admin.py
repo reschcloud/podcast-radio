@@ -10,7 +10,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .. import appsettings, feeds, notify, podcastsearch, updatecheck
+from .. import activity, appsettings, feeds, notify, podcastsearch, updatecheck
 from ..config import get_settings
 from ..db import get_db
 from ..i18n import t
@@ -19,10 +19,12 @@ from ..models import Episode, Station, utcnow
 from ..util import human_bytes, slugify, valid_slug
 from ..worker import worker
 from .common import (
+    download_description,
     flash,
     form_bool,
     redirect_to,
     render,
+    status_indicators,
     verify_csrf,
 )
 
@@ -102,6 +104,16 @@ def _validate_station_form(
     return errors, title, feed_url, slug
 
 
+def _download_progress(station: Station) -> str:
+    """Text about the running download when it belongs to this station."""
+    download = activity.current_download()
+    if download is None:
+        return ""
+    if not any(episode.id == download["episode_id"] for episode in station.episodes):
+        return ""
+    return download_description(download)
+
+
 def _station_detail_render(
     request: Request,
     db: Session,
@@ -133,6 +145,7 @@ def _station_detail_render(
         form=form,
         errors=errors or {},
         prune_enabled=appsettings.get_bool(db, "prune_on_low_storage", True),
+        download_progress=_download_progress(station),
         status_code=status_code,
     )
 
@@ -456,13 +469,22 @@ def station_status(station_id: int, db: Session = Depends(get_db)):
             "ok": True,
             "ready": data["ready"],
             "pending": data["pending"],
+            "downloading": data["counts"].get("downloading", 0),
             "failed": data["failed"],
             "total": data["total"],
             "last_refresh_at": station.last_refresh_at.isoformat()
             if station.last_refresh_at
             else None,
-        }
+            "progress": _download_progress(station),
+        },
+        headers={"Cache-Control": "no-store"},
     )
+
+
+@router.get("/activity")
+def activity_status():
+    """Status dots and activity icons for the live top bar."""
+    return JSONResponse(status_indicators(), headers={"Cache-Control": "no-store"})
 
 
 @router.post("/stations/{station_id}/refresh")
@@ -594,6 +616,7 @@ def settings_page(request: Request, db: Session = Depends(get_db)):
         ),
         telegram_chat_id=appsettings.get_setting(db, "telegram_chat_id", "") or "",
         allow_private_networks=appsettings.get_bool(db, "allow_private_networks", False),
+        show_now_playing=appsettings.get_bool(db, "show_now_playing", False),
         human_bytes=human_bytes,
     )
 
@@ -648,6 +671,7 @@ def settings_stream(
     download_limit_kbps: str = Form(""),
     min_free_mb: str = Form(""),
     allow_private_networks: str = Form(""),
+    show_now_playing: str = Form(""),
     csrf_token: str = Form("", alias="_csrf"),
     db: Session = Depends(get_db),
 ):
@@ -677,6 +701,7 @@ def settings_stream(
         "allow_private_networks",
         form_bool({"allow_private_networks": allow_private_networks}, "allow_private_networks"),
     )
+    appsettings.set_bool(db, "show_now_playing", form_bool({"show": show_now_playing}, "show"))
     db.commit()
     worker.wake()
     flash(request, t("Settings saved."))

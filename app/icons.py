@@ -26,6 +26,9 @@ SYMBOLS = {
     "rss": "rss",
     "play": "play",
     "pause": "pause",
+    "download-active": "arrow-down",
+    "stream-active": "arrow-up",
+    "load-high": "speedometer",
 }
 
 

@@ -16,7 +16,7 @@ Libraries installed as dependencies at build time:
   python-multipart, tzdata and their transitive dependencies) are installed as separate
   packages; their license texts are part of each package in the image
   (`site-packages/<package>-<version>.dist-info/`).
-- **Debian packages** in the `python:3.12-slim` base image and the installed `ffmpeg`,
+- **Debian packages** in the `python:3.15-slim` base image and the installed `ffmpeg`,
   `util-linux`, `tzdata` and `ca-certificates` packages are separate works under their own
   licenses; their notices are in `/usr/share/doc/` in the image.
 

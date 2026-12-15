@@ -68,8 +68,12 @@
       <dt>{{ t("Stream URL") }}</dt><dd><code>{{ root }}/stream/{{ station.slug }}.mp3</code></dd>
       <dt>{{ t("Episodes") }}</dt>
       <dd id="episode-counts" data-status-url="{{ root }}/admin/stations/{{ station.id }}/status"
-          data-ready="{{ station.ready }}" data-pending="{{ station.pending }}" data-failed="{{ station.failed }}" data-total="{{ station.total }}">
+          data-ready="{{ station.ready }}" data-pending="{{ station.pending }}" data-failed="{{ station.failed }}" data-total="{{ station.total }}"
+          data-downloading="{{ station.counts.get('downloading', 0) }}"
+          data-refreshed="{{ station.last_refresh_at.isoformat() if station.last_refresh_at else '' }}">
         {{ t("{ready} ready", ready=station.ready) }} · {{ t("{pending} pending", pending=station.pending) }} · {{ t("{failed} failed", failed=station.failed) }}
+        <span class="download-progress muted" id="download-progress" role="status" aria-live="polite"
+              {% if not download_progress %}hidden{% endif %}>{{ download_progress }}</span>
       </dd>
       <dt>{{ t("Last refresh") }}</dt><dd>{{ station.last_refresh_at|dt }} ({{ station.last_refresh_at|ago }})</dd>
     </dl>

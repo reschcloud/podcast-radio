@@ -194,7 +194,7 @@ def test_now_playing_and_stream_limit(client, monkeypatch):
     assert now.status_code == 200
     assert now.json() == {"station": "Live", "episode": "Episode title"}
 
-    monkeypatch.setattr(player, "_active_streams", get_settings().max_streams)
+    monkeypatch.setattr(player, "active_streams", lambda: get_settings().max_streams)
     full = client.get(f"/stream/{slug}.mp3")
     assert full.status_code == 503
 

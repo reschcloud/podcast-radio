@@ -76,6 +76,12 @@
         </div>
       </div>
       <label class="switch">
+        <input type="checkbox" name="show_now_playing" value="1" {% if show_now_playing %}checked{% endif %}>
+        <span class="switch-track" aria-hidden="true"></span>
+        <span>{{ t("Show the current episode in the player") }}</span>
+      </label>
+      <p class="hint">{{ t("The lock screen always shows the current episode.") }}</p>
+      <label class="switch">
         <input type="checkbox" name="allow_private_networks" value="1" {% if allow_private_networks %}checked{% endif %}>
         <span class="switch-track" aria-hidden="true"></span>
         <span>{{ t("Allow feeds and audio from the local network") }}</span>

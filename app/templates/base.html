@@ -21,11 +21,24 @@
       {% endif %}
     </nav>
     <div class="topbar-right">
-      {% if user and status and status.tooltip %}
-        <a class="status-dots" href="{{ root }}/admin" aria-label="{{ status.tooltip }}" data-tooltip="{{ status.tooltip }}">
-          {% if status.orange %}<span class="status-dot orange"></span>{% endif %}
-          {% if status.red %}<span class="status-dot red"></span>{% endif %}
-        </a>
+      {% if user and status %}
+        <div class="activity" id="activity" data-url="{{ root }}/admin/activity">
+          {% set act = status.activity %}
+          <a class="top-indicator" data-activity="download" href="{{ root }}/admin"
+             aria-label="{{ act.download.tooltip }}" data-tooltip="{{ act.download.tooltip }}"
+             {% if not act.download.active %}hidden{% endif %}>{{ mdi("download-active") }}</a>
+          <a class="top-indicator" data-activity="streams" href="{{ root }}/"
+             aria-label="{{ act.streams.tooltip }}" data-tooltip="{{ act.streams.tooltip }}"
+             {% if not act.streams.active %}hidden{% endif %}>{{ mdi("stream-active") }}</a>
+          <span class="top-indicator" data-activity="load" tabindex="0" role="img"
+             aria-label="{{ act.load.tooltip }}" data-tooltip="{{ act.load.tooltip }}"
+             {% if not act.load.active %}hidden{% endif %}>{{ mdi("load-high") }}</span>
+          <a class="status-dots" href="{{ root }}/admin" aria-label="{{ status.tooltip }}" data-tooltip="{{ status.tooltip }}"
+             {% if not status.tooltip %}hidden{% endif %}>
+            <span class="status-dot orange"{% if not status.orange %} hidden{% endif %}></span>
+            <span class="status-dot red"{% if not status.red %} hidden{% endif %}></span>
+          </a>
+        </div>
       {% endif %}
       {% if user %}
         <form method="post" action="{{ root }}/logout" class="inline-form">
@@ -53,8 +66,12 @@
     {% if path == "/" %}
       <span class="footer-version">{{ app_version }}</span>
     {% else %}
-      <span class="footer-version">Podcast Radio {{ app_version }}</span>
-      {% set notice = update_notice() %}
+      <span class="footer-version">
+        <span>Podcast Radio {{ app_version }}</span>
+        {% if user %}<span aria-hidden="true">·</span>
+          <a href="{{ repository_url }}" target="_blank" rel="noopener">GitHub</a>{% endif %}
+      </span>
+      {% set notice = update_notice() if user else None %}
       {% if notice %}
         <span class="footer-update update-hint" data-update-version="{{ notice.version }}">
           <span class="update-dot"></span>
@@ -62,11 +79,6 @@
           <a href="{{ notice.url }}" target="_blank" rel="noopener">{{ t("Release notes") }}</a>
           <code>{{ notice.command }}</code>
           <button type="button" class="icon-btn" id="dismiss-update" aria-label="{{ t('Dismiss') }}" title="{{ t('Dismiss') }}">{{ mdi("close") }}</button>
-        </span>
-      {% endif %}
-      {% if user %}
-        <span class="footer-links">
-          <a href="{{ repository_url }}" target="_blank" rel="noopener">GitHub</a>
         </span>
       {% endif %}
     {% endif %}

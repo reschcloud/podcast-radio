@@ -6,7 +6,6 @@ go into an ADR.
 ## Next
 
 - [ ] Optional OPML import for adding many podcast feeds at once.
-- [ ] Show per-station active listener count (optional diagnostics).
 - [ ] Re-encode existing episodes when bitrate/channels change (ADR 0006 and ADR 0014 name the gap).
 
 ## Later
@@ -18,3 +17,6 @@ go into an ADR.
 
 - Per-station bitrate override for music podcasts.
 - A "skip current episode" admin action (live timeline reset).
+- Remote management without port forwarding: optional WireGuard client or Tailscale
+  (sidecar container or host setup via `setup.sh`). Needs an ADR (network mode,
+  capabilities vs. ADR 0020 container hardening, key storage under `data/`).
