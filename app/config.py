@@ -38,6 +38,8 @@ class Settings(BaseSettings):
     prebuffer_seconds: int = 30
     refresh_minutes: int = 60
     min_free_mb: int = 100
+    podcast_search: bool = True
+    search_country: str = "AT"
     feed_timeout_seconds: int = 30
     download_timeout_seconds: int = 120
     worker_interval_seconds: int = 15
@@ -81,6 +83,14 @@ class Settings(BaseSettings):
         if value < 5:
             raise ValueError("PODCAST_RADIO_REFRESH_MINUTES must be at least 5")
         return value
+
+    @field_validator("search_country")
+    @classmethod
+    def _valid_search_country(cls, value: str) -> str:
+        country = value.strip().upper()
+        if not re.fullmatch(r"[A-Z]{2}", country):
+            raise ValueError("PODCAST_RADIO_SEARCH_COUNTRY must be a two-letter country code")
+        return country
 
     @property
     def zone(self) -> ZoneInfo:

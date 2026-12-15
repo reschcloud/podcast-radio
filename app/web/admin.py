@@ -10,7 +10,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .. import appsettings, feeds, updatecheck
+from .. import appsettings, feeds, podcastsearch, updatecheck
 from ..config import get_settings
 from ..db import get_db
 from ..i18n import t
@@ -179,6 +179,49 @@ def station_edit_page(station_id: int, request: Request, db: Session = Depends(g
         },
         errors={},
         station_id=station.id,
+    )
+
+
+@router.post("/stations/search")
+def station_search(
+    request: Request,
+    query: str = Form(""),
+    csrf_token: str = Form("", alias="_csrf"),
+):
+    verify_csrf(request, {"_csrf": csrf_token})
+    if not get_settings().podcast_search:
+        return JSONResponse(
+            {"ok": False, "message": t("Podcast search is switched off.")},
+            status_code=403,
+        )
+    term = query.strip()
+    if len(term) < 2:
+        return JSONResponse(
+            {"ok": False, "message": t("Enter at least 2 characters to search.")},
+            status_code=400,
+        )
+    try:
+        results = podcastsearch.search_podcasts(term)
+    except Exception as exc:
+        return JSONResponse(
+            {
+                "ok": False,
+                "message": t("Podcast search failed: {error}", error=str(exc)[:200]),
+            }
+        )
+    return JSONResponse(
+        {
+            "ok": True,
+            "results": [
+                {
+                    "title": result.title,
+                    "author": result.author,
+                    "feed_url": result.feed_url,
+                    "episode_count": result.episode_count,
+                }
+                for result in results
+            ],
+        }
     )
 
 

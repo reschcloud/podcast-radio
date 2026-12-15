@@ -81,6 +81,11 @@ JS_MESSAGES: tuple[str, ...] = (
     "Connection lost – reconnecting…",
     "Testing URL…",
     "The URL test failed.",
+    "Searching…",
+    "No podcasts found.",
+    "Search failed. Try again.",
+    "Enter at least 2 characters to search.",
+    "Selected.",
 )
 
 

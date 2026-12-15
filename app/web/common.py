@@ -165,6 +165,7 @@ def render(request: Request, name: str, *, status_code: int = 200, **context) ->
     context.setdefault("path", request_path(request))
     context.setdefault("root", root_path(request))
     context.setdefault("lang", i18n.current())
+    context.setdefault("podcast_search_enabled", get_settings().podcast_search)
     return templates.TemplateResponse(
         request=request, name=name, context=context, status_code=status_code
     )

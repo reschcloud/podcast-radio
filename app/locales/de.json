@@ -136,5 +136,15 @@
   "No audio episodes found in this feed.": "In diesem Feed wurden keine Audio-Folgen gefunden.",
   "Untitled feed": "Feed ohne Titel",
   "Feed is valid: {title} ({n} episodes with audio).": "Feed ist gültig: {title} ({n} Folgen mit Audio).",
-  "Only the newest X episodes are kept per station (0 = unlimited); older ones are removed immediately.": "Pro Sender werden nur die neuesten X Folgen behalten (0 = unbegrenzt); ältere werden sofort entfernt."
+  "Only the newest X episodes are kept per station (0 = unlimited); older ones are removed immediately.": "Pro Sender werden nur die neuesten X Folgen behalten (0 = unbegrenzt); ältere werden sofort entfernt.",
+  "Find podcast": "Podcast finden",
+  "Search by name…": "Nach Namen suchen…",
+  "Search": "Suchen",
+  "Searching…": "Suche…",
+  "No podcasts found.": "Keine Podcasts gefunden.",
+  "Search failed. Try again.": "Suche fehlgeschlagen. Erneut versuchen.",
+  "Enter at least 2 characters to search.": "Mindestens 2 Zeichen zum Suchen eingeben.",
+  "Selected.": "Übernommen.",
+  "Podcast search is switched off.": "Die Podcast-Suche ist ausgeschaltet.",
+  "Podcast search failed: {error}": "Podcast-Suche fehlgeschlagen: {error}"
 }

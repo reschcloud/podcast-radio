@@ -13,6 +13,18 @@
 
   <form method="post" class="card form" action="{% if station_id %}{{ root }}/admin/stations/{{ station_id }}/edit{% else %}{{ root }}/admin/stations/new{% endif %}">
     <input type="hidden" name="_csrf" value="{{ csrf }}">
+    {% if podcast_search_enabled %}
+      <div class="field podcast-search">
+        <label for="podcast_search">{{ t("Find podcast") }}</label>
+        <div class="input-row">
+          <input id="podcast_search" type="search" placeholder="{{ t('Search by name…') }}" autocomplete="off">
+          <button type="button" class="btn-ghost" id="search-podcasts"
+                  data-search-url="{{ root }}/admin/stations/search">{{ t("Search") }}</button>
+        </div>
+        <p class="hint test-result" id="podcast-search-status" role="status" aria-live="polite" hidden></p>
+        <ul class="search-results" id="podcast-search-results" hidden></ul>
+      </div>
+    {% endif %}
     <div class="field">
       <label for="title">{{ t("Title") }}</label>
       <input id="title" name="title" type="text" value="{{ form.title }}" maxlength="200" required

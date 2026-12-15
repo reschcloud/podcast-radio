@@ -75,6 +75,9 @@ docker compose run --rm app pytest
   `app/templates/`, static JS/CSS in `app/static/`.
 - `app/i18n.py` + `app/locales/de.json` – English message IDs, German catalog.
   `tests/test_i18n.py` fails on missing, unused or placeholder-mismatched entries.
+- `app/podcastsearch.py` – server-side podcast search via the public Apple Podcasts (iTunes
+  Search API); returns title/author/feed URL/episode count, no artwork; switchable with
+  `PODCAST_RADIO_PODCAST_SEARCH=false`.
 - `app/updatecheck.py` – daily GitHub release check; `app/security.py` – scrypt passwords,
   session key derivation; `app/cli.py` – admin creation/password reset.
 - `app/seed.py` – seeds the two disabled example stations (Photography Matters, Audiodump)

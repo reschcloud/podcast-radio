@@ -46,8 +46,9 @@ something goes wrong, `./setup.sh rollback` returns to the previous version and 
   pagination (`?paged=N`). Fresh installations start with two disabled example stations
   (Photography Matters, Audiodump) that can be enabled or deleted.
 - **Manage in the browser:** enable/disable, edit, refresh, retry failed downloads or delete
-  stations; test a feed URL while adding or editing a station; see episode status, sizes,
-  durations and last feed errors.
+  stations; search Apple Podcasts by name while adding a station to pick the feed URL
+  (server-side, switchable via `PODCAST_RADIO_PODCAST_SEARCH`); test a feed URL while adding
+  or editing a station; see episode status, sizes, durations and last feed errors.
 - **Appearance in Settings:** the single settings menu (**Settings** in the top bar after
   sign-in) contains the auto/light/dark theme choice and the language selector.
 - **Resilient live playback:** episodes are normalized to one constant-bitrate MP3 format
@@ -87,6 +88,8 @@ change: `docker compose up -d`.
 | `PODCAST_RADIO_PREBUFFER_SECONDS` | `30` | burst buffer against poor networks |
 | `PODCAST_RADIO_REFRESH_MINUTES` | `60` | feed refresh interval |
 | `PODCAST_RADIO_MIN_FREE_MB` | `100` | reserve: pause downloads/transcoding below this free space or below 20 % free |
+| `PODCAST_RADIO_PODCAST_SEARCH` | `true` | search Apple Podcasts (iTunes Search API) when adding stations; `false` disables external search |
+| `PODCAST_RADIO_SEARCH_COUNTRY` | `AT` | Apple storefront country code for search results |
 | `PODCAST_RADIO_COOKIE_SECURE` | `false` | `true` behind HTTPS/reverse proxy |
 | `TZ` | host timezone | time zone for logs and dates |
 

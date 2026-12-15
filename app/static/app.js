@@ -115,6 +115,116 @@
     });
   }
 
+  // ------------------------------------------------------------ podcast search
+  var searchButton = document.getElementById("search-podcasts");
+  var searchInput = document.getElementById("podcast_search");
+  var searchStatus = document.getElementById("podcast-search-status");
+  var searchResults = document.getElementById("podcast-search-results");
+  if (searchButton && searchInput && searchStatus && searchResults) {
+    var setSearchStatus = function (message, tone) {
+      if (!message) {
+        searchStatus.hidden = true;
+        searchStatus.textContent = "";
+        return;
+      }
+      searchStatus.hidden = false;
+      searchStatus.textContent = message;
+      searchStatus.setAttribute("data-tone", tone);
+    };
+    var clearSearchResults = function () {
+      searchResults.innerHTML = "";
+      searchResults.hidden = true;
+    };
+    var selectPodcast = function (result) {
+      if (feedUrlInput) feedUrlInput.value = result.feed_url || "";
+      var titleInput = document.getElementById("title");
+      if (titleInput) titleInput.value = result.title || "";
+      if (feedTestResult) feedTestResult.hidden = true;
+      clearSearchResults();
+      setSearchStatus(tr("Selected."), "ok");
+    };
+    var renderSearchResults = function (results) {
+      searchResults.innerHTML = "";
+      results.forEach(function (result) {
+        var item = document.createElement("li");
+        var button = document.createElement("button");
+        button.type = "button";
+        button.className = "search-result";
+        var title = document.createElement("span");
+        title.className = "search-result-title";
+        title.textContent = result.title || "";
+        button.appendChild(title);
+        if (result.author) {
+          var meta = document.createElement("span");
+          meta.className = "search-result-meta";
+          meta.textContent = result.author;
+          button.appendChild(meta);
+        }
+        button.addEventListener("click", function () {
+          selectPodcast(result);
+        });
+        item.appendChild(button);
+        searchResults.appendChild(item);
+      });
+      searchResults.hidden = false;
+    };
+    var runSearch = function () {
+      var query = searchInput.value.trim();
+      if (query.length < 2) {
+        setSearchStatus(tr("Enter at least 2 characters to search."), "error");
+        return;
+      }
+      var form = searchButton.closest("form");
+      var csrfInput = form ? form.querySelector('input[name="_csrf"]') : null;
+      var body = new URLSearchParams();
+      body.set("query", query);
+      if (csrfInput) body.set("_csrf", csrfInput.value);
+      clearSearchResults();
+      setSearchStatus(tr("Searching…"), "warn");
+      searchButton.disabled = true;
+      var endpoint = searchButton.getAttribute("data-search-url") || "/admin/stations/search";
+      fetch(endpoint, {
+        method: "POST",
+        body: body,
+        credentials: "same-origin",
+        headers: { Accept: "application/json" },
+      })
+        .then(function (response) {
+          return response.json().then(function (data) {
+            return { ok: response.ok && data.ok, data: data };
+          });
+        })
+        .then(function (result) {
+          if (result.ok && result.data && Array.isArray(result.data.results)) {
+            if (!result.data.results.length) {
+              setSearchStatus(tr("No podcasts found."), "warn");
+              return;
+            }
+            setSearchStatus("", "ok");
+            renderSearchResults(result.data.results);
+          } else {
+            setSearchStatus(
+              (result.data && result.data.message) || tr("Search failed. Try again."),
+              "error"
+            );
+          }
+        })
+        .catch(function () {
+          setSearchStatus(tr("Search failed. Try again."), "error");
+        })
+        .finally(function () {
+          searchButton.disabled = false;
+        });
+    };
+    searchButton.addEventListener("click", runSearch);
+    searchInput.addEventListener("keydown", function (event) {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        runSearch();
+      }
+    });
+  }
+
   // ------------------------------------------------------------ update hint
   var hint = document.querySelector(".update-hint");
   var dismissButton = document.getElementById("dismiss-update");

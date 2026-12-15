@@ -8,7 +8,7 @@ import re
 import httpx
 from sqlalchemy import select
 
-from app import feeds
+from app import feeds, podcastsearch
 from app.db import SessionLocal
 from app.models import Episode, Station, User
 from app.security import hash_password
@@ -139,6 +139,64 @@ def test_login_and_station_management(client):
     with SessionLocal() as db:
         assert db.get(Station, station_id) is None
         assert db.scalar(select(Episode).where(Episode.station_id == station_id)) is None
+
+
+def test_podcast_search_endpoint(client, monkeypatch):
+    _make_admin()
+    _login(client)
+    page = client.get("/admin/stations/new")
+    assert "search-podcasts" in page.text
+    token = _csrf(page.text)
+    result = podcastsearch.PodcastResult(
+        title="Demo Podcast",
+        author="Demo Author",
+        feed_url="https://example.org/feed.xml",
+        episode_count=42,
+    )
+    monkeypatch.setattr(podcastsearch, "search_podcasts", lambda query: [result])
+    response = client.post("/admin/stations/search", data={"_csrf": token, "query": "demo"})
+    assert response.status_code == 200
+    data = response.json()
+    assert data["ok"] is True
+    assert data["results"] == [
+        {
+            "title": "Demo Podcast",
+            "author": "Demo Author",
+            "feed_url": "https://example.org/feed.xml",
+            "episode_count": 42,
+        }
+    ]
+
+    short = client.post("/admin/stations/search", data={"_csrf": token, "query": "a"})
+    assert short.status_code == 400
+    assert short.json()["ok"] is False
+
+    monkeypatch.setattr(
+        podcastsearch,
+        "search_podcasts",
+        lambda query: (_ for _ in ()).throw(podcastsearch.SearchError("boom")),
+    )
+    failed = client.post("/admin/stations/search", data={"_csrf": token, "query": "demo"})
+    assert failed.status_code == 200
+    assert failed.json()["ok"] is False
+    assert "boom" in failed.json()["message"]
+
+    no_csrf = client.post("/admin/stations/search", data={"query": "demo"})
+    assert no_csrf.status_code == 403
+
+
+def test_podcast_search_can_be_switched_off(client, monkeypatch):
+    from app.config import get_settings
+
+    _make_admin()
+    _login(client)
+    monkeypatch.setattr(get_settings(), "podcast_search", False)
+    page = client.get("/admin/stations/new")
+    assert "search-podcasts" not in page.text
+    token = _csrf(page.text)
+    response = client.post("/admin/stations/search", data={"_csrf": token, "query": "demo"})
+    assert response.status_code == 403
+    assert response.json()["ok"] is False
 
 
 def test_feed_url_test_endpoint(client, monkeypatch):

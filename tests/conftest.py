@@ -43,6 +43,9 @@ def client(isolated):
     from fastapi.testclient import TestClient
 
     from app.main import app
+    from app.web import auth
 
+    auth._attempts.clear()
     with TestClient(app) as test_client:
         yield test_client
+    auth._attempts.clear()
