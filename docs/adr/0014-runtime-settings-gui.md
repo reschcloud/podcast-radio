@@ -23,7 +23,7 @@ limit was missing entirely. The operator wants everything that does not have to 
 - `PODCAST_RADIO_BITRATE` and `PODCAST_RADIO_CHANNELS` stay in `.env`: changing the
   transcoding format does not re-encode existing episodes, so putting it in the GUI would
   falsely suggest an immediate library-wide change. A future GUI option would need a
-  re-encode/backfill step.
+  re-encode/backfill step. (Superseded by ADR 0023.)
 - Download throttling is applied while streaming the source file in
   `feeds.download_episode` via `throttled_chunks` (chunk size adapted to the rate, sleep-based
   pacing, 0 disables throttling).

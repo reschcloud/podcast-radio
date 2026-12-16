@@ -11,23 +11,25 @@
   {% if disk_low %}
     <div class="flash flash-warn">{{ t("Low storage. New downloads are paused.") }}</div>
   {% endif %}
-  <p class="storage-line muted">{{ t("Storage: {free} free", free=disk_free_human) }}</p>
 
   {% if stations and not stations|selectattr("enabled")|list %}
     <div class="flash flash-warn" role="status">{{ t('All stations are off. Select "Switch on" to download the episodes of a station and play it.') }}</div>
   {% endif %}
   {% if stations %}
-    <div class="list">
+    <div class="list" id="station-list" data-status-url="{{ root }}/admin/stations/status">
       {% for station in stations %}
-        <article class="card station-row">
+        <article class="card station-row"
+                 data-station-id="{{ station.id }}"
+                 data-enabled="{{ '1' if station.enabled else '0' }}"
+                 data-ready="{{ station.ready }}"
+                 data-pending="{{ station.pending }}"
+                 data-downloading="{{ station.counts.get('downloading', 0) }}"
+                 data-failed="{{ station.failed }}"
+                 data-total="{{ station.total }}"
+                 data-refreshed="{{ station.last_refresh_at.isoformat() if station.last_refresh_at else '' }}">
           <div class="station-main">
             <div class="station-title-line">
               <a class="station-link" href="{{ root }}/admin/stations/{{ station.id }}">{{ station.title }}</a>
-              {% if station.enabled %}
-                <span class="badge" data-tone="ok"><span class="dot"></span>{{ t("On") }}</span>
-              {% else %}
-                <span class="badge" data-tone="idle"><span class="dot"></span>{{ t("Off") }}</span>
-              {% endif %}
             </div>
             <div class="station-stats">
               <span class="badge" data-tone="{{ 'ok' if station.ready else 'muted' }}">{{ mdi("check", 14) }} {{ t("{ready} ready", ready=station.ready) }}</span>
@@ -46,11 +48,14 @@
           <div class="row-actions">
             <form method="post" action="{{ root }}/admin/stations/{{ station.id }}/toggle" class="inline-form">
               <input type="hidden" name="_csrf" value="{{ csrf }}">
-              {% if station.enabled %}
-                <button type="submit" class="btn-ghost">{{ mdi("pause") }} <span>{{ t("Switch off") }}</span></button>
-              {% else %}
-                <button type="submit" class="btn">{{ mdi("play") }} <span>{{ t("Switch on") }}</span></button>
-              {% endif %}
+              <label class="switch" title="{{ t('Switch off') if station.enabled else t('Switch on') }}">
+                <input type="checkbox" name="enabled" value="1" data-auto-submit {% if station.enabled %}checked{% endif %}
+                       aria-label="{{ t('Switch off') if station.enabled else t('Switch on') }}: {{ station.title }}">
+                <span class="switch-track" aria-hidden="true"></span>
+              </label>
+              <noscript>
+                <button type="submit" class="btn-ghost">{{ t("Switch off") if station.enabled else t("Switch on") }}</button>
+              </noscript>
             </form>
             <a class="btn-ghost" href="{{ root }}/admin/stations/{{ station.id }}">{{ mdi("edit") }} <span>{{ t("Edit") }}</span></a>
           </div>

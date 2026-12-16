@@ -505,7 +505,7 @@ def refresh_station(station_id: int, *, client: httpx.Client | None = None) -> i
                 db.commit()
         notify.notify_disruption(
             f"feed:{station_id}",
-            f"Podcast Radio: feed refresh failed for {station_title}: {str(exc)[:250]}",
+            f"Feed refresh failed for {station_title}: {str(exc)[:250]}",
         )
         raise
 
@@ -577,6 +577,7 @@ def _transcode(
     destination: Path,
     settings: Settings,
     *,
+    audio_format: appsettings.AudioFormat,
     title: str = "",
     artist: str = "",
     album: str = "",
@@ -605,11 +606,11 @@ def _transcode(
         "-c:a",
         "libmp3lame",
         "-b:a",
-        settings.bitrate,
+        audio_format.bitrate,
         "-ar",
         "44100",
         "-ac",
-        str(settings.channels),
+        str(audio_format.channels),
         "-id3v2_version",
         "3",
     ]
@@ -641,7 +642,9 @@ def _transcode(
             raise RuntimeError(f"ffmpeg failed: {tail[-500:]}")
 
 
-def _probe_duration(path: Path, settings: Settings) -> float:
+def _probe_duration(
+    path: Path, settings: Settings, audio_format: appsettings.AudioFormat | None = None
+) -> float:
     ffprobe = shutil.which("ffprobe")
     if ffprobe:
         try:
@@ -668,7 +671,8 @@ def _probe_duration(path: Path, settings: Settings) -> float:
                 return max(0.1, float(result.stdout.strip()))
         except (OSError, ValueError, subprocess.SubprocessError):
             pass
-    return max(0.1, path.stat().st_size / settings.bytes_per_second)
+    target = audio_format or appsettings.audio_format()
+    return max(0.1, path.stat().st_size / target.bytes_per_second)
 
 
 def throttled_chunks(response: httpx.Response, max_kbps: int):
@@ -731,6 +735,7 @@ def download_episode(episode_id: int, *, client: httpx.Client | None = None) -> 
         )
         station_title = station.title or station.slug
         download_limit_kbps = max(0, appsettings.get_int(db, "download_limit_kbps", 0))
+        audio_format = appsettings.audio_format(db)
         episode.status = "downloading"
         episode.error = ""
         db.commit()
@@ -763,13 +768,13 @@ def download_episode(episode_id: int, *, client: httpx.Client | None = None) -> 
                         handle.write(chunk)
                         received += len(chunk)
                         since_check += len(chunk)
+                        activity.download_progress(received, total)
                         if received > MAX_DOWNLOAD_BYTES:
                             raise RuntimeError("audio file is larger than 2 GB")
                         if time.monotonic() > deadline:
                             raise TransientDownloadError("download took too long")
                         if since_check >= 1024 * 1024:
                             since_check = 0
-                            activity.download_progress(received, total)
                             if storage_low(settings):
                                 raise StorageLowError(
                                     f"{storage_error_message(settings)} during download"
@@ -784,12 +789,13 @@ def download_episode(episode_id: int, *, client: httpx.Client | None = None) -> 
             src,
             dst_tmp,
             settings,
+            audio_format=audio_format,
             title=episode_title,
             artist=station_title,
             album=station_title,
             date=episode_date,
         )
-        duration = _probe_duration(dst_tmp, settings)
+        duration = _probe_duration(dst_tmp, settings, audio_format)
         filename = f"{episode_id:06d}.mp3"
         final_path = final_dir / filename
         with SessionLocal() as db:
@@ -804,12 +810,21 @@ def download_episode(episode_id: int, *, client: httpx.Client | None = None) -> 
             episode.status = "ready"
             episode.duration_seconds = duration
             episode.size_bytes = size
+            episode.bitrate_kbps = audio_format.bitrate_kbps
+            episode.channels = audio_format.channels
+            episode.reencode = False
             episode.downloaded_at = utcnow()
             episode.error = ""
             episode.attempts = 0
             episode.next_attempt_at = None
             db.commit()
-        log.info("episode %s ready (%.1f s, %d bytes)", episode_id, duration, size)
+        log.info(
+            "episode %s ready (%.1f s, %d bytes, %s)",
+            episode_id,
+            duration,
+            size,
+            audio_format.bitrate,
+        )
         return True
     except Exception as exc:
         log.warning("episode %s failed: %s", episode_id, exc)
@@ -840,21 +855,194 @@ def download_episode(episode_id: int, *, client: httpx.Client | None = None) -> 
             info = storage_info(settings)
             notify.notify_disruption(
                 "storage_low",
-                f"Podcast Radio: storage low while downloading {episode_title} "
+                f"Storage low while downloading {episode_title} "
                 f"({info.free_mb} MB / {info.free_percent:.1f}% free, "
                 f"reserve {info.min_free_mb} MB).",
             )
         else:
             notify.notify_disruption(
                 f"download:{station_id}",
-                f"Podcast Radio: download failed for {station_title} – "
-                f"{episode_title}: {str(exc)[:200]}",
+                f"Download failed for {station_title} – {episode_title}: {str(exc)[:200]}",
             )
         return False
     finally:
         activity.download_finished()
         src.unlink(missing_ok=True)
         dst_tmp.unlink(missing_ok=True)
+
+
+@dataclass(frozen=True)
+class FormatStatus:
+    audio_format: appsettings.AudioFormat
+    outdated: int
+    queued: int
+
+
+def episode_matches_format(episode: Episode, audio_format: appsettings.AudioFormat) -> bool:
+    """True when a ready episode already uses ``audio_format``.
+
+    Episodes from older versions have no stored format; estimate their bitrate from the
+    stored size and duration so a changed .env bitrate is still detected.
+    """
+    if episode.bitrate_kbps is not None:
+        if episode.bitrate_kbps != audio_format.bitrate_kbps:
+            return False
+        if episode.channels is not None and episode.channels != audio_format.channels:
+            return False
+        return True
+    if episode.size_bytes and episode.duration_seconds and episode.duration_seconds > 0:
+        estimated = episode.size_bytes * 8 / episode.duration_seconds / 1000
+        if 8 <= estimated <= 400:
+            tolerance = max(4.0, audio_format.bitrate_kbps * 0.1)
+            return abs(estimated - audio_format.bitrate_kbps) <= tolerance
+    return True
+
+
+def format_status(db: Session | None = None) -> FormatStatus:
+    if db is None:
+        with SessionLocal() as own:
+            return format_status(own)
+    audio_format = appsettings.audio_format(db)
+    episodes = db.scalars(select(Episode).where(Episode.status == "ready")).all()
+    outdated = sum(1 for episode in episodes if not episode_matches_format(episode, audio_format))
+    queued = sum(1 for episode in episodes if episode.reencode)
+    return FormatStatus(audio_format=audio_format, outdated=outdated, queued=queued)
+
+
+def queue_outdated_for_reencode(db: Session | None = None) -> int:
+    """Mark all ready episodes in an old format for local conversion."""
+    if db is None:
+        with SessionLocal() as own:
+            queued = queue_outdated_for_reencode(own)
+            own.commit()
+            return queued
+    audio_format = appsettings.audio_format(db)
+    episodes = db.scalars(select(Episode).where(Episode.status == "ready")).all()
+    queued = 0
+    for episode in episodes:
+        if episode.reencode or episode_matches_format(episode, audio_format):
+            continue
+        episode.reencode = True
+        queued += 1
+    return queued
+
+
+def _requeue_download(episode: Episode, message: str) -> None:
+    episode.reencode = False
+    episode.status = "pending"
+    episode.filename = None
+    episode.size_bytes = None
+    episode.duration_seconds = None
+    episode.bitrate_kbps = None
+    episode.channels = None
+    episode.attempts = 0
+    episode.next_attempt_at = None
+    episode.error = message
+
+
+def reencode_episode(episode_id: int) -> bool:
+    """Convert one ready episode to the current format; re-download if its file is unusable."""
+    settings = get_settings()
+    with SessionLocal() as db:
+        episode = db.get(Episode, episode_id)
+        if episode is None or episode.status != "ready" or not episode.reencode:
+            return False
+        station = db.get(Station, episode.station_id)
+        if station is None or station.is_mix:
+            episode.reencode = False
+            db.commit()
+            return False
+        filename = episode.filename or f"{episode_id:06d}.mp3"
+        source = settings.media_dir / str(episode.station_id) / filename
+        if not source.is_file() or source.stat().st_size == 0:
+            _requeue_download(episode, "media file was missing; downloading again")
+            db.commit()
+            return False
+        audio_format = appsettings.audio_format(db)
+        station_id = episode.station_id
+        episode_title = episode.title
+        station_title = station.title or station.slug
+        episode_date = (
+            f"{episode.published_at:%Y-%m-%d}" if episode.published_at is not None else ""
+        )
+
+    dst_tmp = settings.tmp_dir / f"{uuid.uuid4().hex}.mp3"
+    final_dir = settings.media_dir / str(station_id)
+    final_path = final_dir / filename
+    activity.transcode_started(episode_id, episode_title, station_title)
+    try:
+        _transcode(
+            source,
+            dst_tmp,
+            settings,
+            audio_format=audio_format,
+            title=episode_title,
+            artist=station_title,
+            album=station_title,
+            date=episode_date,
+        )
+        if not dst_tmp.is_file() or dst_tmp.stat().st_size == 0:
+            raise RuntimeError("converted file is empty")
+        duration = _probe_duration(dst_tmp, settings, audio_format)
+        with SessionLocal() as db:
+            episode = db.get(Episode, episode_id)
+            if episode is None or db.get(Station, station_id) is None:
+                return False
+            final_dir.mkdir(parents=True, exist_ok=True)
+            os.replace(dst_tmp, final_path)
+            size = final_path.stat().st_size
+            episode.filename = filename
+            episode.size_bytes = size
+            episode.duration_seconds = duration
+            episode.bitrate_kbps = audio_format.bitrate_kbps
+            episode.channels = audio_format.channels
+            episode.reencode = False
+            episode.error = ""
+            db.commit()
+        log.info(
+            "episode %s converted (%s, %.1f s, %d bytes)",
+            episode_id,
+            audio_format.bitrate,
+            duration,
+            size,
+        )
+        return True
+    except StorageLowError as exc:
+        log.warning("converting episode %s paused: %s", episode_id, exc)
+        return False
+    except Exception as exc:
+        log.warning("converting episode %s failed: %s; downloading again", episode_id, exc)
+        with SessionLocal() as db:
+            episode = db.get(Episode, episode_id)
+            if episode is not None and episode.status == "ready":
+                _requeue_download(episode, "converting failed; downloading again")
+                db.commit()
+        return False
+    finally:
+        activity.download_finished()
+        dst_tmp.unlink(missing_ok=True)
+
+
+def process_reencode(settings: Settings | None = None, limit: int = 1) -> int:
+    """Re-encode up to ``limit`` queued ready episodes. Returns the count tried."""
+    settings = settings or get_settings()
+    processed = 0
+    while processed < limit:
+        if storage_low(settings):
+            log_storage_state(storage_info(settings), settings)
+            break
+        with SessionLocal() as db:
+            episode_id = db.scalar(
+                select(Episode.id)
+                .where(Episode.reencode.is_(True), Episode.status == "ready")
+                .order_by(Episode.id)
+                .limit(1)
+            )
+        if episode_id is None:
+            break
+        reencode_episode(int(episode_id))
+        processed += 1
+    return processed
 
 
 def disk_free_mb(settings: Settings | None = None) -> int:
@@ -912,7 +1100,7 @@ def prune_oldest_for_space(settings: Settings | None = None) -> int:
         )
         notify.notify_disruption(
             "storage_prune_insufficient",
-            "Podcast Radio: storage low, and deleting old episodes cannot free enough space. "
+            "Storage low, and deleting old episodes cannot free enough space. "
             "Downloads are paused. Free space on the disk (for example old backups).",
         )
         return 0
@@ -956,7 +1144,7 @@ def prune_oldest_for_space(settings: Settings | None = None) -> int:
             db.commit()
         notify.notify_disruption(
             "storage_pruned",
-            f"Podcast Radio: low storage, removed {removed} oldest episode(s) to free space.",
+            f"Low storage, removed {removed} oldest episode(s) to free space.",
         )
     return removed
 
@@ -995,7 +1183,7 @@ def process_pending(settings: Settings | None = None, limit: int = 3) -> int:
             if info.low:
                 notify.notify_disruption(
                     "storage_low",
-                    f"Podcast Radio: storage low ({info.free_mb} MB / "
+                    f"Storage low ({info.free_mb} MB / "
                     f"{info.free_percent:.1f}% free, reserve {info.min_free_mb} MB); "
                     "downloads paused.",
                 )

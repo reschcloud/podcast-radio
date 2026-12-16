@@ -1,6 +1,6 @@
 # 0021 – Activity icons in the top bar
 
-- Status: accepted
+- Status: superseded by 0022
 - Date: 2026-12-15
 
 ## Context

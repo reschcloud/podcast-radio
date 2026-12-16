@@ -414,8 +414,14 @@ def test_stream_settings_route(client):
     _login(client)
     page = client.get("/admin/settings")
     assert page.status_code == 200
-    for field in ("prebuffer_seconds", "refresh_minutes", "download_limit_kbps", "min_free_mb"):
+    for field in ("prebuffer_seconds", "refresh_minutes", "download_limit_mbps", "min_free_mb"):
         assert f'name="{field}"' in page.text
+    assert "Download limit (Mbit/s, 0 = no limit)" in page.text
+    reserve_field = page.text.split('name="min_free_mb"', 1)[1].split(">", 1)[0]
+    assert 'autocomplete="off"' in reserve_field
+    assert 'data-lpignore="true"' in reserve_field
+    assert 'data-1p-ignore="true"' in reserve_field
+    assert 'data-bwignore="true"' in reserve_field
     token = _csrf(page.text)
     saved = client.post(
         "/admin/settings/stream",
@@ -423,7 +429,7 @@ def test_stream_settings_route(client):
             "_csrf": token,
             "prebuffer_seconds": "45",
             "refresh_minutes": "30",
-            "download_limit_kbps": "500",
+            "download_limit_mbps": "0.5",
             "min_free_mb": "250",
         },
         follow_redirects=False,
@@ -440,7 +446,7 @@ def test_stream_settings_route(client):
             "_csrf": _csrf(client.get("/admin/settings").text),
             "prebuffer_seconds": "1",
             "refresh_minutes": "30",
-            "download_limit_kbps": "500",
+            "download_limit_mbps": "0.5",
             "min_free_mb": "250",
         },
         follow_redirects=False,

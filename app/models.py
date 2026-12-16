@@ -68,6 +68,11 @@ class Episode(Base):
     # Automatic retries after temporary download errors (ADR 0018).
     attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     next_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Format of the stored normalized file; None on episodes from older versions.
+    bitrate_kbps: Mapped[int | None] = mapped_column(Integer)
+    channels: Mapped[int | None] = mapped_column(Integer)
+    # Set when the operator asks to convert this ready episode to the current format.
+    reencode: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     downloaded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 

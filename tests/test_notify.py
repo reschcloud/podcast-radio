@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import re
 from datetime import UTC, datetime, timedelta
 from urllib.parse import parse_qs
 
@@ -44,7 +45,14 @@ def test_telegram_notification_and_cooldown(isolated):
         assert len(requests) == 2
         form = parse_qs(requests[0].content.decode())
         assert form["chat_id"] == ["42"]
-        assert form["text"] == ["first"]
+        assert form["parse_mode"] == ["HTML"]
+        lines = form["text"][0].split("\n")
+        assert lines[0] == "<b>Podcast-Radio</b>"
+        assert lines[1] == ""
+        assert lines[2].endswith(" first") and lines[2].startswith("📡 ")
+        assert lines[3] == ""
+        assert re.fullmatch(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}", lines[4])
+        assert len(lines) == 5
         assert str(requests[0].url).endswith("/sendMessage")
         assert requests[0].headers["user-agent"].startswith("podcast-radio/")
 
@@ -78,7 +86,7 @@ def test_feed_failure_notifies(isolated, monkeypatch):
 
     with pytest.raises(feeds.FeedError):
         feeds.refresh_station(station_id)
-    assert calls == [("feed:1", "Podcast Radio: feed refresh failed for Broken: network down")]
+    assert calls == [("feed:1", "Feed refresh failed for Broken: network down")]
 
     monkeypatch.setattr(
         feeds,
@@ -108,3 +116,18 @@ def test_feed_failure_notifies(isolated, monkeypatch):
     feeds.process_pending()
     assert calls[-1][0] == "storage_low"
     assert "downloads paused" in calls[-1][1]
+
+
+def test_telegram_message_formatting_and_escaping():
+    from app.notify import format_message
+
+    now = datetime(2026, 12, 16, 13, 30, tzinfo=UTC)
+    text = format_message("Feed & download <broken>", "📡", now=now)
+    lines = text.split("\n")
+    assert lines == [
+        "<b>Podcast-Radio</b>",
+        "",
+        "📡 Feed &amp; download &lt;broken&gt;",
+        "",
+        "2026-12-16 13:30",
+    ]

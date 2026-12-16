@@ -56,32 +56,47 @@ def test_activity_endpoint_needs_login(client):
 
 def test_top_bar_shows_download_stream_and_load(client, clean_activity, monkeypatch):
     activity = clean_activity
+    clock = {"now": 100.0}
+    monkeypatch.setattr(activity.time, "monotonic", lambda: clock["now"])
     _login(client)
     data = client.get("/admin/activity").json()
     assert data["activity"]["download"]["active"] is False
     assert data["activity"]["streams"]["active"] is False
+    assert data["activity"]["load"]["active"] is True
+    assert "No episodes are being converted" in data["activity"]["load"]["tooltip"]
 
     activity.download_started(1, "Episode One", "Test Station")
-    activity.download_progress(25 * 1024 * 1024, 100 * 1024 * 1024)
+    activity.download_progress(0, 100 * 1024 * 1024)
+    clock["now"] += 1.0
+    activity.download_progress(1_000_000, 100_000_000)
     activity.stream_started("Mix")
     monkeypatch.setattr(
-        activity, "system_load", lambda: activity.SystemLoad(cpu_percent=97, memory_percent=40)
+        activity,
+        "system_load",
+        lambda: activity.SystemLoad(cpu_percent=97, memory_percent=40, temperature_c=52.5),
     )
     data = client.get("/admin/activity").json()
     download = data["activity"]["download"]
     assert download["active"] is True
-    assert "Downloading Episode One (Test Station): 25 % of 100" in download["tooltip"]
+    assert "Incoming traffic: 8.00 Mbit/s" in download["tooltip"]
+    assert "downloads pending" in download["tooltip"]
     assert data["activity"]["streams"]["tooltip"] == "1 stream: Mix (1)"
     assert data["activity"]["load"]["active"] is True
+    assert data["activity"]["load"]["busy"] is True
     assert "CPU load: 97 %" in data["activity"]["load"]["tooltip"]
+    assert "Memory in use: 40 %" in data["activity"]["load"]["tooltip"]
+    assert "Temperature: 52.5 °C" in data["activity"]["load"]["tooltip"]
 
     page = client.get("/admin")
     assert 'data-activity="download"' in page.text
-    assert "Downloading Episode One" in page.text
+    assert "Incoming traffic: 8.00 Mbit/s" in page.text
+    assert 'data-activity="streams"' in page.text
 
     activity.download_phase("transcode")
     data = client.get("/admin/activity").json()
-    assert "Converting Episode One (Test Station) to MP3" in data["activity"]["download"]["tooltip"]
+    assert data["activity"]["download"]["active"] is False
+    assert data["activity"]["download"]["tooltip"] == ""
+    assert "1 episode is being converted to MP3" in data["activity"]["load"]["tooltip"]
 
 
 def test_station_status_reports_own_download(client, clean_activity):
@@ -116,6 +131,51 @@ def test_station_status_reports_own_download(client, clean_activity):
     page = client.get(f"/admin/stations/{station_id}")
     assert 'id="download-progress"' in page.text
     assert "Downloading Running (Live)" in page.text
+
+
+def test_temperature_from_sysfs(tmp_path):
+    from app import activity
+
+    thermal = tmp_path / "thermal"
+    (thermal / "thermal_zone0").mkdir(parents=True)
+    (thermal / "thermal_zone0" / "temp").write_text("45000\n")
+    assert activity._temperature_c(thermal, tmp_path / "missing") == 45.0
+
+    hwmon = tmp_path / "hwmon"
+    (hwmon / "hwmon0").mkdir(parents=True)
+    (hwmon / "hwmon0" / "temp1_input").write_text("52500\n")
+    assert activity._temperature_c(tmp_path / "empty-thermal", hwmon) == 52.5
+
+
+def test_station_list_switch_and_auto_refresh(client):
+    from app.db import SessionLocal
+    from app.models import Station
+
+    with SessionLocal() as db:
+        station = Station(
+            title="Switchable",
+            slug="switchable",
+            feed_url="https://example.org/s.xml",
+            enabled=True,
+        )
+        db.add(station)
+        db.commit()
+        station_id = station.id
+    _login(client)
+    page = client.get("/admin").text
+    assert 'id="station-list"' in page
+    assert 'data-status-url="/admin/stations/status"' in page
+    assert "Storage:" not in page
+    assert "data-auto-submit" in page
+    assert 'data-tone="ok"><span class="dot"></span>On' not in page
+    assert "Switch off: Switchable" in page
+    status = client.get("/admin/stations/status").json()
+    assert status["ok"] is True
+    item = next(entry for entry in status["stations"] if entry["id"] == station_id)
+    assert item["enabled"] is True
+
+    detail = client.get(f"/admin/stations/{station_id}").text
+    assert 'data-tone="ok"><span class="dot"></span>On' not in detail
 
 
 def test_player_is_minimal_and_now_playing_is_a_setting(client):

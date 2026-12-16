@@ -179,6 +179,8 @@ def test_download_episode_transcodes_and_probes(isolated, tmp_path):
         assert episode.filename == f"{episode_id:06d}.mp3"
         assert episode.duration_seconds and episode.duration_seconds > 0.5
         assert episode.size_bytes and episode.size_bytes > 0
+        assert episode.bitrate_kbps == 64
+        assert episode.channels == 1
         path = settings.media_dir / str(station.id) / episode.filename
         assert path.exists()
     assert settings.tmp_dir.exists()

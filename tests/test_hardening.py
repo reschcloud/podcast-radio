@@ -226,7 +226,7 @@ def test_telegram_test_message(client, monkeypatch):
         "/admin/settings/telegram/test", data={"_csrf": _csrf(page.text)}, follow_redirects=True
     )
     assert response.status_code == 200
-    assert sent and "test message" in sent[0]
+    assert sent and "test message" in sent[0].lower()
     assert "Test message sent" in response.text
 
 

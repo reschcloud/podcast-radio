@@ -11,6 +11,7 @@ in settings. See ADR 0015.
 
 from __future__ import annotations
 
+import html
 import json
 import logging
 import threading
@@ -19,6 +20,7 @@ from datetime import UTC, datetime, timedelta
 import httpx
 
 from . import __version__, appsettings
+from .config import get_settings
 from .db import SessionLocal
 
 log = logging.getLogger(__name__)
@@ -40,9 +42,38 @@ def is_configured() -> bool:
     return bool(token and chat_id)
 
 
+DEFAULT_EMOJI = "⚠️"
+
+
+def _emoji_for_key(key: str) -> str:
+    if key.startswith("feed:"):
+        return "📡"
+    if key.startswith("download:"):
+        return "⬇️"
+    if key == "worker":
+        return "⚙️"
+    if key == "storage_pruned":
+        return "🧹"
+    if key.startswith("storage"):
+        return "💾"
+    return DEFAULT_EMOJI
+
+
+def format_message(message: str, emoji: str = DEFAULT_EMOJI, now: datetime | None = None) -> str:
+    """Format one Telegram notification: title, blank line, emoji/text, blank line, time."""
+    moment = now or datetime.now(UTC)
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=UTC)
+    timestamp = moment.astimezone(get_settings().zone).strftime("%Y-%m-%d %H:%M")
+    one_line = " ".join(str(message).splitlines())
+    body = html.escape(one_line, quote=False)
+    return f"<b>Podcast-Radio</b>\n\n{emoji} {body}\n\n{timestamp}"
+
+
 def send_telegram(
     message: str,
     *,
+    emoji: str = DEFAULT_EMOJI,
     token: str | None = None,
     chat_id: str | None = None,
     client: httpx.Client | None = None,
@@ -59,7 +90,8 @@ def send_telegram(
     url = f"https://api.telegram.org/bot{token}/sendMessage"
     payload = {
         "chat_id": chat_id,
-        "text": message[:4000],
+        "text": format_message(message, emoji)[:4000],
+        "parse_mode": "HTML",
         "disable_web_page_preview": "true",
     }
     owns_client = client is None
@@ -127,7 +159,13 @@ def notify_disruption(
             state = _load_state(db)
             if _recently_sent(state, key, now, timedelta(minutes=cooldown_minutes)):
                 return False
-        if not send_telegram(message, token=token, chat_id=chat_id, client=client):
+        if not send_telegram(
+            message,
+            emoji=_emoji_for_key(key),
+            token=token,
+            chat_id=chat_id,
+            client=client,
+        ):
             return False
         with SessionLocal() as db:
             state = _load_state(db)

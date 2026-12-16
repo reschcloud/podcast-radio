@@ -6,7 +6,6 @@ go into an ADR.
 ## Next
 
 - [ ] Optional OPML import for adding many podcast feeds at once.
-- [ ] Re-encode existing episodes when bitrate/channels change (ADR 0006 and ADR 0014 name the gap).
 
 ## Later
 

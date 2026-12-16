@@ -27,7 +27,7 @@ SYMBOLS = {
     "play": "play",
     "pause": "pause",
     "download-active": "arrow-down",
-    "stream-active": "arrow-up",
+    "stream-active": "headphones",
     "load-high": "speedometer",
 }
 

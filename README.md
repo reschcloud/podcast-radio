@@ -64,6 +64,9 @@ und ihren Daten zurück.
   allen Folgen aller eingeschalteten Sender in zufälliger Reihenfolge.
 - **Anzahl der Folgen:** In den Einstellungen festlegen, wie viele der neuesten Folgen pro
   Sender bleiben (Standard 20, `0` = keine Grenze).
+- **Audioformat:** Bitrate und Kanäle in den Einstellungen ändern. Eine Warnung zeigt, wenn
+  vorhandene Folgen noch ein altes Format haben; ein Knopf wandelt sie in der App um (fehlt
+  eine Datei, lädt die App das Original neu herunter).
 - **Speicherplatz im Blick:** Downloads halten an, bevor weniger als die Speicherreserve
   (Standard 500 MB) oder weniger als 20 % frei sind. Bei wenig Speicherplatz löscht die App
   die ältesten Folgen (global und pro Sender abschaltbar) – aber nur, wenn das genug Platz
@@ -73,11 +76,13 @@ und ihren Daten zurück.
   gelöschten Folgen sendet die App eine Nachricht. Bot-Token und Chat-ID in den
   Einstellungen eintragen; dort gibt es eine Anleitung und eine Testnachricht.
 - **Statuspunkte und Aktivität:** Angemeldet zeigt die Kopfzeile oben rechts:
-  - Pfeil nach unten: ein Download läuft (Tooltip: Folge, Sender, Fortschritt, wartende
-    Folgen).
-  - Pfeil nach oben: Streams laufen (Tooltip: Anzahl je Sender).
-  - Tacho: CPU-Last oder Arbeitsspeicher bei 90 % oder mehr.
-  - Punkt: wartende Downloads und neue Versionen (orange) oder blockierte Downloads (rot).
+  - Pfeil nach unten: ein Download läuft (Tooltip: eingehender Traffic in Mbit/s und
+    wartende Downloads).
+  - Kopfhörer: Streams laufen (Tooltip: Anzahl je Sender).
+  - Tacho: immer sichtbar mit CPU-Last, Arbeitsspeicher, Temperatur (wenn lesbar) und
+    laufender Umwandlung.
+  - Punkt: wartende Downloads, neue Versionen und Folgen in einem alten Audioformat
+    (orange) oder blockierte Downloads (rot).
 
   Die Anzeige aktualisiert sich alle 10 Sekunden.
 - **Keine Inhalte von Dritten im Browser**, Oberfläche auf Deutsch und Englisch, helles und
@@ -89,11 +94,11 @@ und ihren Daten zurück.
 
 ## Konfiguration
 
-Start-, Sicherheits- und Formateinstellungen stehen in `.env`; [`.env.example`](.env.example)
-erklärt jede. Nach einer Änderung: `docker compose up -d`. Alles andere (Vorlaufpuffer,
-Feed-Aktualisierung, Download-Begrenzung, Speicherreserve, Anzahl der Folgen, Löschen bei
-wenig Speicherplatz, Feeds aus dem lokalen Netz, Telegram, Design, Sprache) steht in der
-Weboberfläche unter **Einstellungen** und wird in der Datenbank gespeichert.
+Start- und Sicherheitseinstellungen stehen in `.env`; [`.env.example`](.env.example)
+erklärt jede. Nach einer Änderung: `docker compose up -d`. Alles andere (Audioformat,
+Vorlaufpuffer, Feed-Aktualisierung, Download-Begrenzung, Speicherreserve, Anzahl der Folgen,
+Löschen bei wenig Speicherplatz, Feeds aus dem lokalen Netz, Telegram, Design, Sprache) steht
+in der Weboberfläche unter **Einstellungen** und wird in der Datenbank gespeichert.
 
 | Variable | Standard | Bedeutung |
 |---|---|---|
@@ -104,8 +109,8 @@ Weboberfläche unter **Einstellungen** und wird in der Datenbank gespeichert.
 | `PODCAST_RADIO_SECRET_KEY` | erzeugt | signiert das Sitzungs-Cookie |
 | `PODCAST_RADIO_ADMIN_USER` | `admin` | Benutzername der Oberfläche (Klartext in `.env`) |
 | `PODCAST_RADIO_ADMIN_PASSWORD` | erzeugt | Passwort der Oberfläche (Klartext in `.env`, mindestens 12 Zeichen) |
-| `PODCAST_RADIO_BITRATE` | `96k` | MP3-Bitrate von Downloads und Stream |
-| `PODCAST_RADIO_CHANNELS` | `1` | `1` mono oder `2` stereo |
+| `PODCAST_RADIO_BITRATE` | `96k` | Anfangs-Bitrate für neue Installationen und Upgrades; danach in den Einstellungen |
+| `PODCAST_RADIO_CHANNELS` | `1` | Anfangs-Kanäle (`1` mono oder `2` stereo); danach in den Einstellungen |
 | `PODCAST_RADIO_PODCAST_SEARCH` | `true` | Suche in Apple Podcasts beim Hinzufügen; `false` schaltet sie aus |
 | `PODCAST_RADIO_SEARCH_COUNTRY` | `AT` | Ländercode für die Suchergebnisse |
 | `PODCAST_RADIO_COOKIE_SECURE` | `false` | `true` = Cookie immer nur über HTTPS; über HTTPS setzt die App es ohnehin |
@@ -252,12 +257,14 @@ verloren.
 
 ### Umwandlung
 
-Die App wandelt jede Folge **einmal beim Herunterladen** um, nie beim Abspielen. Die
-Originaldatei liegt nur kurz in `data/tmp/`. `ffmpeg` wandelt sie um (`libmp3lame`, feste
-Bitrate `PODCAST_RADIO_BITRATE`, 44100 Hz, `PODCAST_RADIO_CHANNELS`, Standard mono); danach
+Die App wandelt jede Folge **beim Herunterladen** um, nie beim Abspielen. Die Originaldatei
+liegt nur kurz in `data/tmp/`. `ffmpeg` wandelt sie um (`libmp3lame`, feste Bitrate und
+Kanäle aus **Einstellungen → Audioformat**, 44100 Hz, Standard 96 kBit/s mono); danach
 löscht die App das Original. Nur die MP3-Datei bleibt unter
-`data/media/<Sender-ID>/<Folgen-ID>.mp3`. Eine Änderung von Bitrate oder Kanälen gilt nur für
-neue Downloads; vorhandene Folgen bleiben unverändert.
+`data/media/<Sender-ID>/<Folgen-ID>.mp3`. Eine Änderung von Bitrate oder Kanälen gilt für
+neue Downloads; die Einstellungen zeigen, wie viele vorhandene Folgen noch ein anderes
+Format haben, und bieten an, sie umzuwandeln. Fehlt dabei eine Datei, lädt die App das
+Original erneut herunter.
 
 ### Archiv
 
@@ -286,9 +293,9 @@ docker compose logs --tail 100 app
 - **Feed aus dem Heimnetz lädt nicht:** Die App verbindet sich standardmäßig nicht mit
   Adressen im Heimnetz. In **Einstellungen → Stream und Speicherplatz** „Feeds und Audio aus
   dem lokalen Netz erlauben“ einschalten.
-- **Wiedergabe stockt:** `PODCAST_RADIO_BITRATE` auf `64k` senken (und
-  `PODCAST_RADIO_CHANNELS=1` lassen) oder den Vorlaufpuffer in den Einstellungen auf
-  60 Sekunden erhöhen.
+- **Wiedergabe stockt:** In **Einstellungen → Audioformat** die Bitrate auf 64 kBit/s
+  senken (Mono lassen), die vorhandenen Folgen umwandeln, oder den Vorlaufpuffer in den
+  Einstellungen auf 60 Sekunden erhöhen.
 - **Downloads angehalten:** Weniger als die Speicherreserve oder weniger als 20 % sind frei.
   Prüfen, ob „Bei wenig Speicherplatz die ältesten Folgen löschen“ in den Einstellungen und
   beim Sender eingeschaltet ist. Sonst die Anzahl der Folgen senken oder Speicherplatz frei

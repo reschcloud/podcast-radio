@@ -34,7 +34,7 @@
       <input type="hidden" name="_csrf" value="{{ csrf }}">
       <div class="field limit-field">
         <label for="episode_limit">{{ t("Episodes per station") }}</label>
-        <input id="episode_limit" name="episode_limit" type="number" min="0" max="1000" step="1" value="{{ episode_limit }}" required aria-describedby="hint-limit">
+        <input id="episode_limit" name="episode_limit" type="number" min="0" max="1000" step="1" value="{{ episode_limit }}" required aria-describedby="hint-limit" autocomplete="off">
         <p class="hint" id="hint-limit">{{ t("The app keeps only the newest episodes of each station (0 = no limit). When you save, it deletes older episodes immediately.") }}</p>
       </div>
       <label class="switch">
@@ -49,29 +49,77 @@
     </form>
   </section>
 
+  <section class="card settings-section" aria-labelledby="h-format">
+    <h2 class="card-title" id="h-format">{{ t("Audio format") }}</h2>
+    <div class="flash flash-warn">{{ t("Changing the format does not convert existing episodes. Playback uses both formats until you convert the old episodes.") }}</div>
+    <form method="post" action="{{ root }}/admin/settings/format" class="form">
+      <input type="hidden" name="_csrf" value="{{ csrf }}">
+      <div class="runtime-grid">
+        <div class="field number-field">
+          <label for="bitrate">{{ t("Bitrate (kBit/s)") }}</label>
+          <input id="bitrate" name="bitrate" type="number" min="32" max="320" step="1" value="{{ bitrate_kbps }}" required aria-describedby="hint-bitrate" autocomplete="off">
+          <p class="hint" id="hint-bitrate">{{ t("Constant bitrate for new downloads and the live stream.") }}</p>
+        </div>
+        <div class="field number-field">
+          <label for="channels">{{ t("Channels") }}</label>
+          <select id="channels" name="channels">
+            <option value="1" {% if channels == 1 %}selected{% endif %}>{{ t("Mono") }}</option>
+            <option value="2" {% if channels == 2 %}selected{% endif %}>{{ t("Stereo") }}</option>
+          </select>
+        </div>
+      </div>
+      <div class="form-actions">
+        <button type="submit" class="btn">{{ t("Save") }}</button>
+      </div>
+    </form>
+    {% if format_outdated > 0 %}
+      <div class="flash flash-warn" role="status">
+        {% if format_outdated == 1 %}{{ t("1 episode still uses another audio format.") }}{% else %}{{ t("{n} episodes still use another audio format.", n=format_outdated) }}{% endif %}
+      </div>
+    {% endif %}
+    {% if format_queued > 0 %}
+      <p class="hint">
+        {% if format_queued == 1 %}{{ t("1 episode is queued for conversion.") }}{% else %}{{ t("{n} episodes are queued for conversion.", n=format_queued) }}{% endif %}
+      </p>
+    {% elif format_outdated == 0 %}
+      <p class="hint">{{ t("All ready episodes use the current format.") }}</p>
+    {% endif %}
+    {% if format_outdated > format_queued %}
+      <p class="hint">{{ t("Converting re-encodes the existing MP3 files and can reduce quality. If a file is missing, the app downloads the original again.") }}</p>
+      <form method="post" action="{{ root }}/admin/settings/format/reencode" class="form">
+        <input type="hidden" name="_csrf" value="{{ csrf }}">
+        <div class="form-actions">
+          <button type="submit" class="btn">{{ t("Convert existing episodes") }}</button>
+        </div>
+      </form>
+    {% endif %}
+  </section>
+
   <section class="card settings-section" aria-labelledby="h-stream">
     <h2 class="card-title" id="h-stream">{{ t("Stream and storage") }}</h2>
-    <form method="post" action="{{ root }}/admin/settings/stream" class="form">
+    <form method="post" action="{{ root }}/admin/settings/stream" class="form" autocomplete="off">
       <input type="hidden" name="_csrf" value="{{ csrf }}">
       <div class="runtime-grid">
         <div class="field number-field">
           <label for="prebuffer_seconds">{{ t("Prebuffer (seconds)") }}</label>
-          <input id="prebuffer_seconds" name="prebuffer_seconds" type="number" min="5" max="300" step="1" value="{{ prebuffer_seconds }}" required aria-describedby="hint-prebuffer">
+          <input id="prebuffer_seconds" name="prebuffer_seconds" type="number" min="5" max="300" step="1" value="{{ prebuffer_seconds }}" required aria-describedby="hint-prebuffer" autocomplete="off">
           <p class="hint" id="hint-prebuffer">{{ t("Audio that the player gets at the start. More seconds: fewer dropouts on a bad connection.") }}</p>
         </div>
         <div class="field number-field">
           <label for="refresh_minutes">{{ t("Feed refresh (minutes)") }}</label>
-          <input id="refresh_minutes" name="refresh_minutes" type="number" min="5" max="10080" step="1" value="{{ refresh_minutes }}" required aria-describedby="hint-refresh">
+          <input id="refresh_minutes" name="refresh_minutes" type="number" min="5" max="10080" step="1" value="{{ refresh_minutes }}" required aria-describedby="hint-refresh" autocomplete="off">
           <p class="hint" id="hint-refresh">{{ t("Time between two checks for new episodes.") }}</p>
         </div>
         <div class="field number-field">
-          <label for="download_limit_kbps">{{ t("Download limit (kBit/s, 0 = no limit)") }}</label>
-          <input id="download_limit_kbps" name="download_limit_kbps" type="number" min="0" max="100000" step="1" value="{{ download_limit_kbps }}" required aria-describedby="hint-download">
+          <label for="download_limit_mbps">{{ t("Download limit (Mbit/s, 0 = no limit)") }}</label>
+          <input id="download_limit_mbps" name="download_limit_mbps" type="number" min="0" max="100" step="0.01" value="{{ download_limit_mbps }}" required aria-describedby="hint-download" autocomplete="off">
           <p class="hint" id="hint-download">{{ t("Keeps bandwidth free for other devices in the home network.") }}</p>
         </div>
         <div class="field number-field">
           <label for="min_free_mb">{{ t("Storage reserve (MB)") }}</label>
-          <input id="min_free_mb" name="min_free_mb" type="number" min="0" max="1000000" step="1" value="{{ min_free_mb }}" required aria-describedby="hint-reserve">
+          <input id="min_free_mb" name="min_free_mb" type="number" min="0" max="1000000" step="1" value="{{ min_free_mb }}" required aria-describedby="hint-reserve"
+                 autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true"
+                 data-form-type="other" data-protonpass-ignore="true">
           <p class="hint" id="hint-reserve">{{ t("Downloads pause when less than this value or less than 20 % of the disk is free.") }}</p>
         </div>
       </div>
@@ -92,8 +140,6 @@
       </div>
     </form>
     <dl class="info-grid settings-info">
-      <dt>{{ t("Bitrate") }}</dt>
-      <dd>{{ bitrate[:-1] }} kBit/s · {% if channels == 1 %}{{ t("Mono") }}{% else %}{{ t("Stereo") }}{% endif %}</dd>
       <dt>{{ t("Storage") }}</dt>
       <dd>{{ t("{free} free of {total}", free=human_bytes(disk_free), total=human_bytes(disk_total)) }}
         <progress max="{{ disk_total }}" value="{{ disk_used }}" aria-label="{{ t('Storage') }}"></progress>
@@ -102,7 +148,6 @@
         {% endif %}
       </dd>
     </dl>
-    <p class="hint settings-hint">{{ t("Set the bitrate and channels in .env. A change applies only to new downloads.") }}</p>
   </section>
 
   <section class="card settings-section" aria-labelledby="h-telegram">

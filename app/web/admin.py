@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, Form, Request
@@ -161,7 +162,6 @@ def station_list(request: Request, db: Session = Depends(get_db)):
         "admin_stations.html",
         title=t("Stations"),
         stations=[_station_dict(station) for station in stations],
-        disk_free_human=human_bytes(info.free_bytes),
         disk_low=info.low,
     )
 
@@ -420,6 +420,32 @@ def station_edit(
     return redirect_to(request, f"/admin/stations/{station.id}")
 
 
+@router.get("/stations/status")
+def stations_status(db: Session = Depends(get_db)):
+    """Counts for the automatic refresh of the station list."""
+    stations = db.scalars(
+        select(Station).where(Station.is_mix.is_(False)).order_by(Station.title)
+    ).all()
+    items = []
+    for station in stations:
+        data = _station_dict(station)
+        items.append(
+            {
+                "id": data["id"],
+                "enabled": data["enabled"],
+                "ready": data["ready"],
+                "pending": data["pending"],
+                "downloading": data["counts"].get("downloading", 0),
+                "failed": data["failed"],
+                "total": data["total"],
+                "last_refresh_at": station.last_refresh_at.isoformat()
+                if station.last_refresh_at
+                else None,
+            }
+        )
+    return JSONResponse({"ok": True, "stations": items}, headers={"Cache-Control": "no-store"})
+
+
 @router.get("/stations/{station_id}", response_class=HTMLResponse)
 def station_detail(station_id: int, request: Request, db: Session = Depends(get_db)):
     station = db.get(Station, station_id)
@@ -586,10 +612,18 @@ def station_delete(
     return redirect_to(request, "/admin")
 
 
+def _format_mbps(kbps: int) -> str:
+    if kbps <= 0:
+        return "0"
+    value = Decimal(kbps) / Decimal(1000)
+    return format(value.normalize(), "f")
+
+
 @router.get("/settings", response_class=HTMLResponse)
 def settings_page(request: Request, db: Session = Depends(get_db)):
     settings = get_settings()
     info = feeds.storage_info(settings)
+    format_info = feeds.format_status(db)
     return render(
         request,
         "admin_settings.html",
@@ -604,11 +638,13 @@ def settings_page(request: Request, db: Session = Depends(get_db)):
         disk_low=info.low,
         episode_limit=appsettings.get_int(db, "episode_limit", 20),
         prune_on_low_storage=appsettings.get_bool(db, "prune_on_low_storage", True),
-        bitrate=settings.bitrate,
-        channels=settings.channels,
+        bitrate_kbps=format_info.audio_format.bitrate_kbps,
+        channels=format_info.audio_format.channels,
+        format_outdated=format_info.outdated,
+        format_queued=format_info.queued,
         prebuffer_seconds=appsettings.get_int(db, "prebuffer_seconds", settings.prebuffer_seconds),
         refresh_minutes=appsettings.get_int(db, "refresh_minutes", settings.refresh_minutes),
-        download_limit_kbps=appsettings.get_int(db, "download_limit_kbps", 0),
+        download_limit_mbps=_format_mbps(appsettings.get_int(db, "download_limit_kbps", 0)),
         min_free_mb=appsettings.get_int(db, "min_free_mb", settings.min_free_mb),
         # The token is never sent back to the browser (write-only field).
         telegram_token_set=bool(
@@ -663,11 +699,69 @@ def settings_episode_limit(
     return redirect_to(request, "/admin/settings")
 
 
+@router.post("/settings/format")
+def settings_format(
+    request: Request,
+    bitrate: str = Form(""),
+    channels: str = Form(""),
+    csrf_token: str = Form("", alias="_csrf"),
+    db: Session = Depends(get_db),
+):
+    verify_csrf(request, {"_csrf": csrf_token})
+    raw = bitrate.strip().lower()
+    if raw.endswith("k"):
+        raw = raw[:-1]
+    try:
+        bitrate_kbps = int(raw)
+    except ValueError:
+        bitrate_kbps = -1
+    try:
+        channel_count = int(channels.strip())
+    except ValueError:
+        channel_count = -1
+    if not 32 <= bitrate_kbps <= 320 or channel_count not in (1, 2):
+        flash(
+            request,
+            t("The bitrate must be between 32 and 320 kBit/s, and channels must be 1 or 2."),
+            "error",
+        )
+        return redirect_to(request, "/admin/settings")
+    appsettings.set_audio_format(db, bitrate_kbps, channel_count)
+    db.commit()
+    flash(request, t("Settings saved."))
+    return redirect_to(request, "/admin/settings")
+
+
+@router.post("/settings/format/reencode")
+def settings_format_reencode(
+    request: Request,
+    csrf_token: str = Form("", alias="_csrf"),
+    db: Session = Depends(get_db),
+):
+    verify_csrf(request, {"_csrf": csrf_token})
+    queued = feeds.queue_outdated_for_reencode(db)
+    db.commit()
+    if queued:
+        worker.wake()
+        flash(
+            request,
+            t("1 episode is queued for conversion.")
+            if queued == 1
+            else t("{n} episodes are queued for conversion.", n=queued),
+        )
+    elif feeds.format_status(db).outdated == 0:
+        flash(request, t("All ready episodes use the current format."))
+    else:
+        flash(request, t("The conversion is already queued."))
+    return redirect_to(request, "/admin/settings")
+
+
 @router.post("/settings/stream")
 def settings_stream(
     request: Request,
     prebuffer_seconds: str = Form(""),
     refresh_minutes: str = Form(""),
+    download_limit_mbps: str = Form(""),
     download_limit_kbps: str = Form(""),
     min_free_mb: str = Form(""),
     allow_private_networks: str = Form(""),
@@ -679,10 +773,26 @@ def settings_stream(
     try:
         prebuffer = int(prebuffer_seconds.strip())
         refresh = int(refresh_minutes.strip())
-        download_limit = int(download_limit_kbps.strip())
         min_free = int(min_free_mb.strip())
     except ValueError:
-        prebuffer = refresh = download_limit = min_free = -1
+        prebuffer = refresh = min_free = -1
+    download_limit = -1
+    mbps_text = download_limit_mbps.strip()
+    kbps_text = download_limit_kbps.strip()
+    if mbps_text:
+        try:
+            mbps = Decimal(mbps_text.replace(",", "."))
+            if not mbps.is_finite() or mbps < 0 or mbps > Decimal("100"):
+                raise InvalidOperation
+            download_limit = int((mbps * 1000).to_integral_value(rounding=ROUND_HALF_UP))
+        except (InvalidOperation, ValueError):
+            download_limit = -1
+    elif kbps_text:
+        # Legacy form field from older pages; still accepted in kBit/s.
+        try:
+            download_limit = int(kbps_text)
+        except ValueError:
+            download_limit = -1
     valid = (
         5 <= prebuffer <= 300
         and 5 <= refresh <= 10080
@@ -749,7 +859,7 @@ def settings_telegram_test(request: Request, csrf_token: str = Form("", alias="_
     verify_csrf(request, {"_csrf": csrf_token})
     if not notify.is_configured():
         flash(request, t("Enter a Telegram bot token and chat ID first."), "error")
-    elif notify.send_telegram(t("Podcast Radio: test message. Notifications work.")):
+    elif notify.send_telegram(t("Test message. Notifications work."), emoji="✅"):
         flash(request, t("Test message sent. Look in Telegram."))
     else:
         flash(

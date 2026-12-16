@@ -273,6 +273,17 @@
     });
   }
 
+  // ------------------------------------------------------------ auto-submit switches
+  // Switches with data-auto-submit save their form immediately (station on/off).
+  document.querySelectorAll("input[data-auto-submit]").forEach(function (input) {
+    input.addEventListener("change", function () {
+      var form = input.closest("form");
+      if (!form) return;
+      if (typeof form.requestSubmit === "function") form.requestSubmit();
+      else form.submit();
+    });
+  });
+
   // ------------------------------------------------------------ busy buttons
   // A submit button with data-busy-text shows that the server works (e.g. feed refresh).
   document.addEventListener("submit", function (event) {
@@ -287,8 +298,8 @@
   });
 
   // ------------------------------------------------------------ station status
-  // While episodes download, reload the station page when the counts change, unless the
-  // operator is editing the form.
+  // Refresh the station page automatically; reload when the episode counts or the last
+  // refresh change, unless the operator is editing the form.
   var counts = document.getElementById("episode-counts");
   if (counts && window.fetch) {
     var formDirty = false;
@@ -302,10 +313,12 @@
       return counts.getAttribute("data-" + key) || "";
     }).join("/");
     var progress = document.getElementById("download-progress");
-    var polls = 0;
     var poll = function () {
-      polls += 1;
-      if (polls > 360 || formDirty) return;
+      if (formDirty) return;
+      if (document.hidden) {
+        window.setTimeout(poll, 10000);
+        return;
+      }
       fetch(counts.getAttribute("data-status-url"), {
         credentials: "same-origin",
         headers: { Accept: "application/json" },
@@ -314,7 +327,10 @@
           return response.ok ? response.json() : null;
         })
         .then(function (data) {
-          if (!data || !data.ok) return;
+          if (!data || !data.ok) {
+            window.setTimeout(poll, 15000);
+            return;
+          }
           data.refreshed = data.last_refresh_at || "";
           var now = KEYS.map(function (key) {
             return String(data[key] === undefined || data[key] === null ? "" : data[key]);
@@ -329,19 +345,98 @@
           }
           // Poll faster while a download runs, so the progress moves.
           if (data.downloading > 0) window.setTimeout(poll, 2000);
-          else if (data.pending > 0 || data.total === 0) window.setTimeout(poll, 5000);
+          else if (data.pending > 0) window.setTimeout(poll, 5000);
+          else window.setTimeout(poll, 10000);
         })
         .catch(function () {
           window.setTimeout(poll, 15000);
         });
     };
-    if (
-      counts.getAttribute("data-pending") !== "0" ||
-      counts.getAttribute("data-total") === "0" ||
-      counts.getAttribute("data-refreshed") === ""
-    ) {
-      window.setTimeout(poll, 2000);
-    }
+    window.setTimeout(poll, 2000);
+  }
+
+  // ------------------------------------------------------------ station list status
+  // The station list refreshes automatically and reloads when a count or switch state
+  // changes.
+  var stationList = document.getElementById("station-list");
+  if (stationList && window.fetch) {
+    var listRows = Array.prototype.slice.call(
+      stationList.querySelectorAll("[data-station-id]")
+    );
+    var asText = function (value) {
+      return value === undefined || value === null ? "" : String(value);
+    };
+    var listSnapshot = function (items) {
+      return items
+        .map(function (item) {
+          return [
+            asText(item.id),
+            asText(item.ready),
+            asText(item.pending),
+            asText(item.downloading),
+            asText(item.failed),
+            asText(item.total),
+            asText(item.refreshed),
+            item.enabled ? "1" : "0",
+          ].join(":");
+        })
+        .sort()
+        .join("|");
+    };
+    var listKnown = listSnapshot(
+      listRows.map(function (row) {
+        return {
+          id: row.getAttribute("data-station-id"),
+          ready: row.getAttribute("data-ready"),
+          pending: row.getAttribute("data-pending"),
+          downloading: row.getAttribute("data-downloading"),
+          failed: row.getAttribute("data-failed"),
+          total: row.getAttribute("data-total"),
+          refreshed: row.getAttribute("data-refreshed"),
+          enabled: row.getAttribute("data-enabled") === "1",
+        };
+      })
+    );
+    var pollList = function () {
+      if (document.hidden) {
+        window.setTimeout(pollList, 10000);
+        return;
+      }
+      fetch(stationList.getAttribute("data-status-url"), {
+        credentials: "same-origin",
+        headers: { Accept: "application/json" },
+      })
+        .then(function (response) {
+          return response.ok ? response.json() : null;
+        })
+        .then(function (data) {
+          if (!data || !data.ok || !Array.isArray(data.stations)) {
+            window.setTimeout(pollList, 15000);
+            return;
+          }
+          var items = data.stations.map(function (station) {
+            return {
+              id: station.id,
+              ready: station.ready,
+              pending: station.pending,
+              downloading: station.downloading,
+              failed: station.failed,
+              total: station.total,
+              refreshed: station.last_refresh_at || "",
+              enabled: Boolean(station.enabled),
+            };
+          });
+          if (listSnapshot(items) !== listKnown) {
+            window.location.reload();
+            return;
+          }
+          window.setTimeout(pollList, 5000);
+        })
+        .catch(function () {
+          window.setTimeout(pollList, 15000);
+        });
+    };
+    window.setTimeout(pollList, 5000);
   }
 
   // ------------------------------------------------------------ top bar activity
@@ -358,11 +453,15 @@
     var applyActivity = function (data) {
       ["download", "streams", "load"].forEach(function (key) {
         var item = data.activity && data.activity[key];
+        var element = activityBox.querySelector('[data-activity="' + key + '"]');
         setIndicator(
-          activityBox.querySelector('[data-activity="' + key + '"]'),
-          Boolean(item && item.active),
+          element,
+          key === "load" ? true : Boolean(item && item.active),
           item ? item.tooltip : ""
         );
+        if (key === "load" && element) {
+          element.setAttribute("data-busy", item && item.busy ? "true" : "false");
+        }
       });
       var dots = activityBox.querySelector(".status-dots");
       setIndicator(dots, Boolean(data.tooltip), data.tooltip);

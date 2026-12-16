@@ -4,11 +4,6 @@
     <div>
       <div class="title-line">
         <h1 class="page-title">{{ station.title }}</h1>
-        {% if station.enabled %}
-          <span class="badge" data-tone="ok"><span class="dot"></span>{{ t("On") }}</span>
-        {% else %}
-          <span class="badge" data-tone="idle"><span class="dot"></span>{{ t("Off") }}</span>
-        {% endif %}
       </div>
       {% if station.description %}<p class="lead">{{ station.description }}</p>{% endif %}
     </div>

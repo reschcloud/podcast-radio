@@ -106,12 +106,14 @@ docker compose -f compose.yaml -f compose.dev.yaml run --rm --entrypoint pytest 
   multiple workers would duplicate downloads and scheduling. `scripts/entrypoint.sh` passes
   `--workers 1`; do not change that.
 - **Downloaded files are normalized and tagged for archiving.** Every ready episode is
-  ffmpeg-encoded to the configured `PODCAST_RADIO_BITRATE` / `PODCAST_RADIO_CHANNELS` with
-  ID3 tags (`title`=episode, `artist`/`album`=station, `date`=publication date), and playback
-  maps elapsed time to byte offsets using `duration_seconds`/`size_bytes`. Do not store
+  ffmpeg-encoded to the configured audio format (`bitrate`/`channels` runtime settings,
+  seeded from `PODCAST_RADIO_BITRATE` / `PODCAST_RADIO_CHANNELS`) with ID3 tags
+  (`title`=episode, `artist`/`album`=station, `date`=publication date), and playback maps
+  elapsed time to byte offsets using `duration_seconds`/`size_bytes`. Do not store
   untranscoded files as `ready`; mixed codecs/bitrates break concatenation and offsets.
-  Filenames are `<episode id>.mp3` for stability; the README "Archive" section documents the
-  schema for operators.
+  Episodes store their format (`bitrate_kbps`/`channels`); settings show outdated episodes
+  and queue `reencode`/fallback re-downloads (ADR 0023). Filenames are `<episode id>.mp3`
+  for stability; the README "Archive" section documents the schema for operators.
 - **Streaming resilience is intentional** (ADR 0006, 0019): `iter_stream` is an async
   generator; it sends the configured prebuffer (`prebuffer_seconds` in the database)
   immediately, then paces with `asyncio.sleep`. Never block the event loop in it: database
@@ -143,13 +145,12 @@ docker compose -f compose.yaml -f compose.dev.yaml run --rm --entrypoint pytest 
   remove `data/media/<station id>` too (`feeds.remove_station_media`), and only after the
   database commit.
 - **Runtime settings live in the database (`settings` table), editable in the GUI;**
-  `prebuffer_seconds`, `refresh_minutes`, `download_limit_kbps` (0 = unlimited),
-  `min_free_mb`, `episode_limit`, `prune_on_low_storage`, `allow_private_networks`,
-  `telegram_bot_token`, `telegram_chat_id`. On first start `seed_defaults`
-  copies the current `.env`/config values into the DB (old `.env` values keep working as
-  initial defaults); afterwards the DB value is authoritative. Bitrate/channels stay in
-  `.env` because changing them only affects new transcodes and existing files are not
-  re-encoded (ADR 0014).
+  `prebuffer_seconds`, `refresh_minutes`, `download_limit_kbps` (0 = unlimited; the GUI
+  edits it in Mbit/s), `min_free_mb`, `episode_limit`, `prune_on_low_storage`,
+  `allow_private_networks`, `telegram_bot_token`, `telegram_chat_id`, `bitrate`,
+  `channels`. On first start `seed_defaults` copies the current `.env`/config values into
+  the DB (old `.env` values keep working as initial defaults); afterwards the DB value is
+  authoritative (ADR 0014, 0023).
 - **Storage guard:** free space in `data/` must stay above the configured storage reserve
   (default 500 MB) **and** at least 20 % free (`MIN_FREE_PERCENT` in `app/feeds.py`); either
   condition triggers `feeds.storage_low()` / `storage_info().low`. `process_pending` skips
@@ -175,9 +176,11 @@ docker compose -f compose.yaml -f compose.dev.yaml run --rm --entrypoint pytest 
   `attempts` and `next_attempt_at`; `process_pending` only takes due episodes. Anything
   that resets an episode to `pending` by hand also resets both columns.
 - **Transcoding:** `feeds.download_episode` writes the original source to `data/tmp/` only,
-  runs `_transcode` (libmp3lame CBR, configured bitrate/channels, ID3 tags), then deletes the
-  original. Only normalized MP3s live under `data/media/`; changing bitrate/channels does not
-  re-encode existing episodes.
+  runs `_transcode` (libmp3lame CBR, effective DB bitrate/channels, ID3 tags), then deletes
+  the original. Only normalized MP3s live under `data/media/`. After a format change,
+  Settings shows ready episodes in another format (legacy rows are estimated from size and
+  duration) and queues `feeds.reencode_episode`; a missing/unconvertible local file returns
+  the episode to `pending` for a fresh download (ADR 0023).
 - **Episode limit** (`settings.episode_limit`, default 20, 0 = unlimited) lives in the
   `settings` table, is editable in Settings, and is enforced by
   `feeds.enforce_episode_limits` / `feeds.enforce_station_limit` (newest by `published_at`
@@ -199,12 +202,14 @@ docker compose -f compose.yaml -f compose.dev.yaml run --rm --entrypoint pytest 
   none runs, an update is available or episodes were pruned in the last 24 hours; red
   if storage is low and downloads are blocked (global prune off, no eligible episode, or
   pruning cannot free enough). The tooltip lists the active reasons.
-- **Activity icons** (`app/activity.py`, ADR 0021): arrow down for the running download
-  (`feeds.download_episode` reports start, progress, conversion, end), arrow up for
-  running streams (counted per station in `player._counted`), speedometer at 90 % CPU load
-  or memory. In-process state only; `GET /admin/activity` feeds the 10-second poll in
-  `app.js`. Episodes in `downloading` state reload the station page; its progress line
-  comes from `/admin/stations/{id}/status`.
+- **Activity icons** (`app/activity.py`, ADR 0022): arrow down only while bytes download
+  (`feeds.download_episode` reports start, progress, conversion, end; the tooltip shows
+  incoming Mbit/s and pending downloads), headphones for running streams (counted per
+  station in `player._counted`), and a speedometer that is always visible with CPU,
+  memory, temperature when readable and transcoding state; CPU or memory at 90 % or more
+  marks it busy. In-process state only; `GET /admin/activity` feeds the 10-second poll in
+  `app.js`. Station list and detail refresh automatically via `/admin/stations/status`
+  and `/admin/stations/{id}/status`; the detail progress line comes from the latter.
 - **Telegram notifications** (ADR 0015) never log the bot token (`httpx`/`httpcore`
   loggers are set to WARNING in lifespan) and never send it to the browser: the settings
   field is write-only (empty keeps the stored token). `notify_disruption` throttles repeated

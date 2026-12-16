@@ -30,9 +30,8 @@
           <a class="top-indicator" data-activity="streams" href="{{ root }}/"
              aria-label="{{ act.streams.tooltip }}" data-tooltip="{{ act.streams.tooltip }}"
              {% if not act.streams.active %}hidden{% endif %}>{{ mdi("stream-active") }}</a>
-          <span class="top-indicator" data-activity="load" tabindex="0" role="img"
-             aria-label="{{ act.load.tooltip }}" data-tooltip="{{ act.load.tooltip }}"
-             {% if not act.load.active %}hidden{% endif %}>{{ mdi("load-high") }}</span>
+          <span class="top-indicator" data-activity="load" data-busy="{{ 'true' if act.load.busy else 'false' }}"
+             tabindex="0" role="img" aria-label="{{ act.load.tooltip }}" data-tooltip="{{ act.load.tooltip }}">{{ mdi("load-high") }}</span>
           <a class="status-dots" href="{{ root }}/admin" aria-label="{{ status.tooltip }}" data-tooltip="{{ status.tooltip }}"
              {% if not status.tooltip %}hidden{% endif %}>
             <span class="status-dot orange"{% if not status.orange %} hidden{% endif %}></span>

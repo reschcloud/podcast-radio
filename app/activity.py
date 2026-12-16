@@ -11,12 +11,17 @@ from __future__ import annotations
 
 import os
 import threading
+import time
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
 # CPU load (1-minute load average per core) or memory use at or above this is "busy".
 BUSY_PERCENT = 90
+# Download rate is averaged over this window; older samples are dropped.
+RATE_WINDOW_SECONDS = 3.0
+# Without new bytes for this long, the shown rate drops to zero.
+RATE_STALE_SECONDS = 5.0
 
 _lock = threading.Lock()
 _download: dict | None = None
@@ -26,6 +31,7 @@ _streams: Counter[str] = Counter()
 # ------------------------------------------------------------------ downloads
 def download_started(episode_id: int, episode: str, station: str) -> None:
     global _download
+    now = time.monotonic()
     with _lock:
         _download = {
             "episode_id": episode_id,
@@ -34,20 +40,47 @@ def download_started(episode_id: int, episode: str, station: str) -> None:
             "received": 0,
             "total": 0,
             "phase": "download",
+            "_samples": [(now, 0)],
+        }
+
+
+def transcode_started(episode_id: int, episode: str, station: str) -> None:
+    """A local re-encode of a ready episode (no incoming download traffic)."""
+    global _download
+    with _lock:
+        _download = {
+            "episode_id": episode_id,
+            "episode": episode,
+            "station": station,
+            "received": 0,
+            "total": 0,
+            "phase": "transcode",
+            "_samples": [],
         }
 
 
 def download_progress(received: int, total: int) -> None:
+    now = time.monotonic()
     with _lock:
         if _download is not None:
             _download["received"] = received
             _download["total"] = total
+            samples = _download["_samples"]
+            if samples and now <= samples[-1][0]:
+                samples[-1] = (now, received)
+            else:
+                samples.append((now, received))
+            cutoff = now - 2 * RATE_WINDOW_SECONDS
+            while len(samples) > 2 and samples[0][0] < cutoff:
+                samples.pop(0)
 
 
 def download_phase(phase: str) -> None:
     with _lock:
         if _download is not None:
             _download["phase"] = phase
+            if phase != "download":
+                _download["_samples"] = []
 
 
 def download_finished() -> None:
@@ -56,9 +89,37 @@ def download_finished() -> None:
         _download = None
 
 
+def _rate_bps(samples: list[tuple[float, int]], now: float) -> float:
+    if len(samples) < 2:
+        return 0.0
+    if now - samples[-1][0] > RATE_STALE_SECONDS:
+        return 0.0
+    cutoff = now - RATE_WINDOW_SECONDS
+    recent = [sample for sample in samples if sample[0] >= cutoff]
+    if len(recent) < 2:
+        recent = samples[-2:]
+    (first_time, first_bytes), (last_time, last_bytes) = recent[0], recent[-1]
+    if last_time <= first_time:
+        return 0.0
+    return max(0.0, (last_bytes - first_bytes) / (last_time - first_time))
+
+
 def current_download() -> dict | None:
     with _lock:
-        return dict(_download) if _download is not None else None
+        if _download is None:
+            return None
+        data = {key: value for key, value in _download.items() if not key.startswith("_")}
+        samples = list(_download["_samples"])
+    if data["phase"] == "download":
+        data["rate_bps"] = _rate_bps(samples, time.monotonic())
+    else:
+        data["rate_bps"] = 0.0
+    return data
+
+
+def transcoding_count() -> int:
+    with _lock:
+        return 1 if _download is not None and _download["phase"] == "transcode" else 0
 
 
 # ------------------------------------------------------------------ streams
@@ -89,6 +150,7 @@ def streams_by_station() -> list[tuple[str, int]]:
 class SystemLoad:
     cpu_percent: int | None
     memory_percent: int | None
+    temperature_c: float | None = None
 
     @property
     def cpu_busy(self) -> bool:
@@ -150,5 +212,38 @@ def _memory_percent(
     return round((total - available) / total * 100)
 
 
+def _temperature_c(
+    thermal: Path = Path("/sys/class/thermal"),
+    hwmon: Path = Path("/sys/class/hwmon"),
+) -> float | None:
+    readings: list[float] = []
+    for root, pattern in ((thermal, "thermal_zone*/temp"), (hwmon, "hwmon*/temp*_input")):
+        try:
+            paths = sorted(root.glob(pattern))
+        except OSError:
+            paths = []
+        for path in paths:
+            raw = _read(path)
+            if not raw:
+                continue
+            try:
+                value = float(raw)
+            except ValueError:
+                continue
+            if abs(value) > 200:
+                value /= 1000
+            if -40 <= value <= 150:
+                readings.append(value)
+        if readings:
+            break
+    if not readings:
+        return None
+    return round(max(readings), 1)
+
+
 def system_load() -> SystemLoad:
-    return SystemLoad(cpu_percent=_cpu_percent(), memory_percent=_memory_percent())
+    return SystemLoad(
+        cpu_percent=_cpu_percent(),
+        memory_percent=_memory_percent(),
+        temperature_c=_temperature_c(),
+    )

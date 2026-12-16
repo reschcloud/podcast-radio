@@ -127,7 +127,11 @@ def _episode_duration(db: Session, episode_id: int, settings: Settings) -> float
     if episode.duration_seconds and episode.duration_seconds > 0:
         return float(episode.duration_seconds)
     if episode.size_bytes:
-        return max(0.1, episode.size_bytes / settings.bytes_per_second)
+        if episode.bitrate_kbps:
+            bytes_per_second = episode.bitrate_kbps * 1000 / 8
+        else:
+            bytes_per_second = appsettings.audio_format(db).bytes_per_second
+        return max(0.1, episode.size_bytes / bytes_per_second)
     return 0.0
 
 
@@ -281,6 +285,9 @@ def _episode_info(episode_id: int) -> tuple[Path, float, int] | None:
             episode.filename = None
             episode.size_bytes = None
             episode.duration_seconds = None
+            episode.bitrate_kbps = None
+            episode.channels = None
+            episode.reencode = False
             episode.error = "media file was missing; downloading again"
             db.commit()
             return None

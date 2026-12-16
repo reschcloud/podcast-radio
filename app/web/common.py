@@ -118,6 +118,19 @@ def status_indicators() -> dict:
             )
             or 0
         )
+        waiting_downloads = int(
+            db.scalar(
+                select(func.count())
+                .select_from(Episode)
+                .join(Station, Station.id == Episode.station_id)
+                .where(
+                    Episode.status == "pending",
+                    Station.enabled.is_(True),
+                    Station.is_mix.is_(False),
+                )
+            )
+            or 0
+        )
         prune_enabled = appsettings.get_bool(db, "prune_on_low_storage", True)
         pruned_recent = False
         pruned_count = 0
@@ -134,6 +147,7 @@ def status_indicators() -> dict:
                     )
             except ValueError:
                 pass
+        format_outdated = feeds.format_status(db).outdated
     info = feeds.storage_info()
     storage_blocked = False
     if info.low:
@@ -158,13 +172,19 @@ def status_indicators() -> dict:
             if pruned_count == 1
             else t("{n} episodes deleted because storage is low", n=pruned_count)
         )
+    if format_outdated:
+        parts.append(
+            t("1 episode still uses another audio format.")
+            if format_outdated == 1
+            else t("{n} episodes still use another audio format.", n=format_outdated)
+        )
     if notice is not None:
         parts.append(t("Version {version} is available.", version=notice.version))
     return {
-        "orange": waiting > 0 or notice is not None or pruned_recent,
+        "orange": waiting > 0 or notice is not None or pruned_recent or format_outdated > 0,
         "red": storage_blocked,
         "tooltip": " · ".join(parts),
-        "activity": _activity_indicators(download, pending),
+        "activity": _activity_indicators(download, waiting_downloads),
     }
 
 
@@ -187,19 +207,25 @@ def download_description(download: dict) -> str:
     )
 
 
-def _activity_indicators(download: dict | None, pending: int) -> dict:
-    """Top bar icons: running download, outgoing streams, high system load."""
+def format_mbps(bytes_per_second: float) -> str:
+    """Bytes per second as Mbit/s for the top bar tooltip."""
+    mbps = max(0.0, float(bytes_per_second)) * 8 / 1_000_000
+    return f"{mbps:.2f}"
+
+
+def _activity_indicators(download: dict | None, waiting: int) -> dict:
+    """Top bar icons: running download, outgoing streams and live system info."""
     result: dict[str, dict] = {}
 
+    download_active = download is not None and download.get("phase") == "download"
     tip = ""
-    if download is not None:
-        tip = download_description(download)
-        others = max(0, pending - 1)
-        if others == 1:
-            tip += " · " + t("1 more episode waits")
-        elif others > 1:
-            tip += " · " + t("{n} more episodes wait", n=others)
-    result["download"] = {"active": download is not None, "tooltip": tip}
+    if download_active:
+        rate = format_mbps(download.get("rate_bps", 0.0))
+        pending_text = (
+            t("1 download pending") if waiting == 1 else t("{n} downloads pending", n=waiting)
+        )
+        tip = t("Incoming traffic: {rate} Mbit/s", rate=rate) + " · " + pending_text
+    result["download"] = {"active": download_active, "tooltip": tip}
 
     streams = activity.streams_by_station()
     count = sum(n for _, n in streams)
@@ -214,15 +240,23 @@ def _activity_indicators(download: dict | None, pending: int) -> dict:
     result["streams"] = {"active": count > 0, "tooltip": tip}
 
     load = activity.system_load()
-    tip = ""
+    transcoding = activity.transcoding_count()
+    parts: list[str] = []
     if load.busy:
-        parts = [t("High system load.")]
-        if load.cpu_percent is not None:
-            parts.append(t("CPU load: {n} %", n=load.cpu_percent))
-        if load.memory_percent is not None:
-            parts.append(t("Memory in use: {n} %", n=load.memory_percent))
-        tip = " · ".join(parts)
-    result["load"] = {"active": load.busy, "tooltip": tip}
+        parts.append(t("High system load."))
+    if load.cpu_percent is not None:
+        parts.append(t("CPU load: {n} %", n=load.cpu_percent))
+    if load.memory_percent is not None:
+        parts.append(t("Memory in use: {n} %", n=load.memory_percent))
+    if load.temperature_c is not None:
+        parts.append(t("Temperature: {n} °C", n=format(load.temperature_c, "g")))
+    if transcoding == 1:
+        parts.append(t("1 episode is being converted to MP3"))
+    elif transcoding > 1:
+        parts.append(t("{n} episodes are being converted to MP3", n=transcoding))
+    else:
+        parts.append(t("No episodes are being converted"))
+    result["load"] = {"active": True, "busy": load.busy, "tooltip": " · ".join(parts)}
     return result
 
 

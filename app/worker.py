@@ -82,8 +82,7 @@ class Worker:
                 log.exception("background worker tick failed")
                 notify.notify_disruption(
                     "worker",
-                    f"Podcast Radio: background work failed ({type(exc).__name__}). "
-                    "See the container log.",
+                    f"Background work failed ({type(exc).__name__}). See the container log.",
                 )
             feeds.touch()
             self._wake.wait(settings.worker_interval_seconds)
@@ -127,6 +126,9 @@ class Worker:
                 log.info("refresh of station %s failed: %s", station_id, exc)
         feeds.log_storage_state(feeds.storage_info(settings), settings)
         feeds.process_pending(settings, limit=3)
+        if feeds.process_reencode(settings, limit=1):
+            # Continue with the next queued episode without waiting for the next tick.
+            self._wake.set()
         updatecheck.check_for_update()
 
 
