@@ -11,7 +11,7 @@
 #   ./setup.sh update [X.Y.Z]  update to the latest or a given release
 #   ./setup.sh rollback        previous version with the data from before the last update
 #   ./setup.sh status          containers, health, installed and latest version
-#   ./setup.sh backup          backup of the data, .env and compose.yaml into backups/
+#   ./setup.sh backup          backup of database, .env and compose.yaml (no media) into backups/
 #   ./setup.sh uninstall       stop and remove the app; asks before deleting data
 #   ./setup.sh help
 #   --yes                      answer every question with its default (cron, automation)
@@ -33,6 +33,7 @@ DEFAULT_PORT="8000"
 REPO="reschcloud/$APP_SLUG"
 SERVICE="app"            # compose service of the app (healthcheck required)
 DATA_DIRS="data"         # everything persistent; part of every backup
+BACKUP_EXCLUDE="data/media data/tmp" # not in backups, kept on restore: the app downloads missing episodes again
 KEEP_BACKUPS=7           # backups to keep in backups/ (all backup types)
 WAIT_SECONDS=600         # how long to wait for "healthy" (migrations can be slow)
 FALLBACK_VERSION="0.7.0" # only if GitHub cannot be asked (rate limit); scripts/release.sh keeps it current
@@ -139,7 +140,7 @@ app_url() {                  # address shown to the user
   printf 'http://%s:%s' "$host" "$port"
 }
 backup_create() {            # backup_create NAME → prints the path of the archive in backups/
-  tar_backup "$1"            # default: data dirs, .env and compose.yaml, containers stopped meanwhile
+  tar_backup "$1"            # default: data dirs without BACKUP_EXCLUDE, .env and compose.yaml, containers stopped meanwhile
 }
 backup_restore() {           # backup_restore ARCHIVE: back to the state in the archive (version included)
   tar_restore "$1"
@@ -388,6 +389,9 @@ with_root_fallback() {  # run a command; on failure (files owned by containers) 
 
 check_backup_space() {  # check_backup_space PATHS…: stop when the backup does not fit on the disk
   need_kb=$(du -sk "$@" 2>/dev/null | awk '{ s += $1 } END { print s + 0 }')
+  # shellcheck disable=SC2086  # BACKUP_EXCLUDE is a list
+  skip_kb=$(du -sk $BACKUP_EXCLUDE 2>/dev/null | awk '{ s += $1 } END { print s + 0 }')
+  need_kb=$((need_kb > skip_kb ? need_kb - skip_kb : 0))
   space=$(df -Pk backups | awk 'NR == 2 { print $2 " " $4 }')
   total_kb=${space% *}; free_kb=${space#* }
   total_kb=${total_kb:-0}; free_kb=${free_kb:-0}
@@ -403,12 +407,14 @@ tar_backup() {  # tar_backup NAME → prints the archive path; stops the contain
   file="backups/$1-$(date +%Y%m%d-%H%M%S).tar.gz"
   paths=".env compose.yaml"
   for d in $DATA_DIRS; do [ -e "$d" ] && paths="$paths $d"; done
+  excludes=""
+  for e in $BACKUP_EXCLUDE; do excludes="$excludes --exclude=$e"; done
   # shellcheck disable=SC2086  # paths is a list
   check_backup_space $paths
   running=$($COMPOSE ps -q 2>/dev/null || true)
   [ -z "$running" ] || $COMPOSE stop >/dev/null 2>&1
   # shellcheck disable=SC2086  # paths is a list
-  if ! with_root_fallback tar czpf "$file" $paths; then
+  if ! with_root_fallback tar czpf "$file" $excludes $paths; then
     rm -f "$file"
     [ -z "$running" ] || $COMPOSE start >/dev/null 2>&1 || true
     die "Backup failed – nothing was changed."
@@ -421,7 +427,14 @@ tar_backup() {  # tar_backup NAME → prints the archive path; stops the contain
 
 tar_restore() {  # tar_restore ARCHIVE: data dirs, .env and compose.yaml as they were
   $COMPOSE down
-  for d in $DATA_DIRS; do [ ! -e "$d" ] || with_root_fallback rm -rf "$d"; done
+  # BACKUP_EXCLUDE stays (media); everything else in the data dirs comes from the archive
+  keep=""
+  for e in $BACKUP_EXCLUDE; do keep="$keep ! -path $e"; done
+  for d in $DATA_DIRS; do
+    [ -e "$d" ] || continue
+    # shellcheck disable=SC2086  # keep is a list of find arguments
+    with_root_fallback find "$d" -mindepth 1 -maxdepth 1 $keep -exec rm -rf {} +
+  done
   with_root_fallback tar xzpf "$1"
 }
 

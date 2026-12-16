@@ -320,3 +320,48 @@ def test_reencode_with_ffmpeg_changes_format(isolated):
     stream = json.loads(probe.stdout)["streams"][0]
     assert int(stream["bit_rate"]) == 96000
     assert int(stream["channels"]) == 2
+
+
+def test_reconcile_media_after_restore_without_media(isolated):
+    from app.config import get_settings
+
+    settings = get_settings()
+    station_id, kept_id, kept_path = _station_episode(filename="1.mp3")
+    with SessionLocal() as db:
+        missing = Episode(
+            station_id=station_id,
+            guid="format-2",
+            title="Missing file",
+            source_url="https://example.org/format-2.mp3",
+            filename="2.mp3",
+            status="ready",
+            duration_seconds=10.0,
+            size_bytes=5,
+        )
+        db.add(missing)
+        db.commit()
+        missing_id = missing.id
+    folder = settings.media_dir / str(station_id)
+    orphan = folder / "999.mp3"
+    orphan.write_bytes(b"orphan")
+    other = folder / "notes.txt"
+    other.write_text("not ours")
+    gone_station = settings.media_dir / "4242"
+    gone_station.mkdir()
+    (gone_station / "1.mp3").write_bytes(b"old")
+
+    assert feeds.reconcile_media(settings) == (1, 2)
+
+    assert kept_path.is_file()
+    assert not orphan.exists()
+    assert other.exists()
+    assert not gone_station.exists()
+    with SessionLocal() as db:
+        kept = db.get(Episode, kept_id)
+        assert kept is not None and kept.status == "ready"
+        episode = db.get(Episode, missing_id)
+        assert episode is not None
+        assert episode.status == "pending"
+        assert episode.filename is None
+        assert "downloading again" in episode.error
+    assert feeds.reconcile_media(settings) == (0, 0)

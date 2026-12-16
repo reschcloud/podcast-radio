@@ -129,7 +129,7 @@ meldet alle Sitzungen ab.
 ./setup.sh status          # Container, Zustand, installierte und neueste Version
 ./setup.sh update [X.Y.Z]  # auf die neueste oder eine bestimmte Version aktualisieren
 ./setup.sh rollback        # vorherige Version mit den Daten von vor dem letzten Update
-./setup.sh backup          # Backup von data/, .env und compose.yaml in backups/
+./setup.sh backup          # Backup von Datenbank, .env und compose.yaml in backups/ (ohne Folgen)
 ./setup.sh uninstall       # App stoppen und entfernen; fragt vor dem Löschen der Daten
 ./setup.sh help
 ```
@@ -241,19 +241,26 @@ Die nötigen Apache-Module aktivieren und neu laden:
 ### Backup und Wiederherstellung
 
 `./setup.sh backup` schreibt `backups/<app>-<Zeitstempel>.tar.gz` mit `data/`, `.env` und
-`compose.yaml`. Das Skript behält die 7 neuesten Backups. Passt ein Backup nicht mehr auf die
-Festplatte, bricht es ab und ändert nichts; alte Backups dann löschen oder auf ein anderes
-System kopieren. Backups liegen auf derselben Festplatte wie die Folgen: Wird der
-Speicherplatz knapp, halten Downloads an.
+`compose.yaml`. Die Folgen (`data/media/`) und `data/tmp/` sind **nicht** im Backup: Das
+Backup enthält Datenbank, Einstellungen und Sender, ist klein und in Sekunden fertig. Fehlen
+nach einer Wiederherstellung Folgen, lädt die App sie beim Start erneut herunter. Folgen,
+die der Feed nicht mehr anbietet, sind dann verloren; wer sie behalten will, kopiert
+`data/media/` selbst auf ein anderes System.
+
+Das Skript behält die 7 neuesten Backups. Passt ein Backup nicht mehr auf die Festplatte,
+bricht es ab und ändert nichts; alte Backups dann löschen oder auf ein anderes System
+kopieren.
 
 Auf einem neuen Server wiederherstellen: installieren, mit `docker compose down` stoppen, das
-Archiv im Installationsordner entpacken, mit `docker compose up -d` starten.
+Archiv im Installationsordner entpacken, mit `docker compose up -d` starten. Die App lädt die
+Folgen danach neu herunter.
 
 ### Rollback
 
 `./setup.sh rollback` stellt die Version und die Daten von vor dem letzten Update wieder her.
 Vorher sichert das Skript den aktuellen Stand. Alles, was seit dem Update geändert wurde, geht
-verloren.
+verloren. Die Folgen in `data/media/` bleiben liegen; Folgen, die seit dem Update dazukamen,
+löscht die App beim nächsten Start, fehlende lädt sie erneut herunter.
 
 ### Umwandlung
 
@@ -277,7 +284,7 @@ zu. Jeder neue Download hat ID3-Tags:
 - `artist` / `album`: Titel des Senders
 - `date`: Veröffentlichungsdatum (`JJJJ-MM-TT`)
 
-Eine Kopie von `data/` (oder `./setup.sh backup`) ist damit auch ohne die App ein Archiv, das
+Eine Kopie von `data/` ist damit auch ohne die App ein Archiv, das
 normale Audio-Player nach Podcast und Datum sortieren. Ältere Dateien behalten ihre alten
 Tags, bis die App sie erneut herunterlädt.
 

@@ -8,7 +8,7 @@ rewritten; a changed decision gets a new ADR that supersedes the old one.
 |---|---|---|
 | [0001](0001-record-architecture-decisions.md) | Record architecture decisions as ADRs | accepted |
 | [0002](0002-license-eupl-1-2.md) | License under EUPL-1.2 | accepted |
-| [0003](0003-install-and-update.md) | Install and update with the shared setup.sh contract | accepted |
+| [0003](0003-install-and-update.md) | Install and update with the shared setup.sh contract (backup content: see 0024) | accepted |
 | [0004](0004-update-check.md) | Detect new releases and inform the user | accepted |
 | [0005](0005-design-principles.md) | Follow the shared design principles | accepted |
 | [0006](0006-playback-resilience.md) | Live streaming resilience and station playback (playlist growth: see 0019) | accepted |
@@ -29,3 +29,4 @@ rewritten; a changed decision gets a new ADR that supersedes the old one.
 | [0021](0021-top-bar-activity-icons.md) | Activity icons in the top bar (download, streams, load) | superseded by 0022 |
 | [0022](0022-system-info-and-station-list.md) | System info in the top bar and station list controls | accepted |
 | [0023](0023-audio-format-gui-reencode.md) | Audio format in the GUI, library check and conversion | accepted |
+| [0024](0024-backups-without-media.md) | Backups without media; the app downloads missing episodes again | accepted |

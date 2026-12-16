@@ -98,7 +98,7 @@ docker compose -f compose.yaml -f compose.dev.yaml run --rm --entrypoint pytest 
   once into an empty station table (`example_stations_seeded` setting), called from lifespan;
   tests create stations directly, so the seed only runs in real app startup (`client`
   fixture lifespan includes it).
-- `setup.sh` – install/update/rollback/backup/uninstall for operators (ADR 0003).
+- `setup.sh` – install/update/rollback/backup/uninstall for operators (ADR 0003, 0024).
 
 ## Invariants and pitfalls
 
@@ -194,7 +194,10 @@ docker compose -f compose.yaml -f compose.dev.yaml run --rm --entrypoint pytest 
 - **Accent colour** is intentionally warm orange-brown instead of DESIGN.md blue (ADR 0007);
   keep the `--accent`/`--on-accent` contrast tokens in both themes.
 - **All persistent data lives under `./data`** (`/data` in the container), including SQLite,
-  media and pre-migration backups. `setup.sh update` archives all of `data/`.
+  media and pre-migration backups. `setup.sh` backups archive `data/` without `data/media`
+  and `data/tmp` (`BACKUP_EXCLUDE`, ADR 0024); a restore keeps `data/media`, and
+  `feeds.reconcile_media` at worker start queues ready episodes without a file for a new
+  download and deletes media files no episode refers to.
 - **Never commit `.env`, secrets, `data/`, `backups/` or real personal data.** The repo is
   public: no absolute or personal paths, user or server names in tracked files.
 - **Status dots in the top bar** (`app/web/common.py:status_indicators`, ADR 0015, 0021):

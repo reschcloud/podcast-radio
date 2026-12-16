@@ -1208,6 +1208,50 @@ def remove_station_media(station_id: int, settings: Settings | None = None) -> N
         shutil.rmtree(folder, ignore_errors=True)
 
 
+def reconcile_media(settings: Settings | None = None) -> tuple[int, int]:
+    """Match media files and database at worker start (ADR 0024).
+
+    Backups do not contain media, so after a restore the database and data/media can differ:
+    a ready episode without its file is queued for a new download, and a media file or station
+    folder that no episode refers to is deleted. Returns (requeued, deleted files).
+    Run it only while no download or conversion runs.
+    """
+    settings = settings or get_settings()
+    settings.ensure_dirs()
+    requeued = 0
+    with SessionLocal() as db:
+        station_ids = {str(sid) for sid in db.scalars(select(Station.id))}
+        known: set[tuple[str, str]] = set()
+        for episode in db.scalars(select(Episode).where(Episode.filename.is_not(None))):
+            path = episode_path(episode, settings)
+            if episode.status == "ready" and (path is None or not path.is_file()):
+                _requeue_download(episode, "media file was missing; downloading again")
+                requeued += 1
+                continue
+            known.add((str(episode.station_id), episode.filename or ""))
+        if requeued:
+            db.commit()
+    deleted = 0
+    for folder in settings.media_dir.iterdir():
+        if not folder.is_dir() or not folder.name.isdigit():
+            continue
+        if folder.name not in station_ids:
+            deleted += sum(1 for p in folder.glob("*.mp3") if p.is_file())
+            shutil.rmtree(folder, ignore_errors=True)
+            continue
+        for path in folder.glob("*.mp3"):
+            if path.is_file() and (folder.name, path.name) not in known:
+                path.unlink(missing_ok=True)
+                deleted += 1
+    if requeued or deleted:
+        log.info(
+            "media check: %d episodes without file queued for download, %d unused files deleted",
+            requeued,
+            deleted,
+        )
+    return requeued, deleted
+
+
 def cleanup_temp(settings: Settings | None = None) -> None:
     settings = settings or get_settings()
     settings.ensure_dirs()

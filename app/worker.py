@@ -92,6 +92,10 @@ class Worker:
         feeds.cleanup_temp(settings)
         self._recover_stuck_downloads()
         try:
+            feeds.reconcile_media(settings)
+        except Exception:
+            log.exception("checking media files at startup failed")
+        try:
             feeds.enforce_episode_limits()
         except Exception:
             log.exception("applying the episode limit at startup failed")
