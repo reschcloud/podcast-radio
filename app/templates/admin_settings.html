@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "_charts.html" as ch with context %}
 {% block content %}
   <div class="page-head">
     <div>
@@ -150,6 +151,33 @@
     </dl>
   </section>
 
+  <section class="card settings-section" id="system" aria-labelledby="h-system">
+    <h2 class="card-title" id="h-system">{{ t("System load") }}</h2>
+    {% if system.usage %}
+      <ul class="usage">
+        {% for item in system.usage %}
+          <li>
+            <span class="usage-label">{{ item.label }}</span>
+            <span class="usage-value">{{ item.value }}</span>
+            {{ ch.usage_bar(item.bar, item.high) }}
+          </li>
+        {% endfor %}
+      </ul>
+    {% endif %}
+    <nav class="segmented-links" aria-label="{{ t('Time range') }}">
+      <a href="?range=24h#system"{% if span == "24h" %} aria-current="page"{% endif %}>{{ t("24 hours") }}</a>
+      <a href="?range=30d#system"{% if span == "30d" %} aria-current="page"{% endif %}>{{ t("30 days") }}</a>
+    </nav>
+    {% if system.empty %}
+      <p class="muted">{{ t("No performance data yet. The app samples the system every 5 minutes.") }}</p>
+    {% else %}
+      <div class="charts">
+        {% for chart in system.charts %}{{ ch.chart(chart) }}{% endfor %}
+      </div>
+    {% endif %}
+    <p class="hint">{{ t("The app samples CPU, memory, temperature and storage every 5 minutes.") }}</p>
+  </section>
+
   <section class="card settings-section" aria-labelledby="h-telegram">
     <h2 class="card-title" id="h-telegram">{{ t("Telegram notifications") }}</h2>
     <p class="hint">{{ t("The app sends a message when a feed or a download fails, when storage is low and when it deletes episodes.") }}</p>
@@ -221,4 +249,25 @@
       </form>
     {% endif %}
   </section>
+
+  <details class="card settings-section fold" id="system-log">
+    <summary><h2 class="card-title">{{ t("System log") }}</h2></summary>
+    <p class="hint">{{ t("Events of the last {days} days. Older events are deleted automatically.", days=log_days) }}</p>
+    {% if system.events %}
+      <ol class="event-list">
+        {% for item in system.events %}
+          <li class="event {{ item.level }}">
+            <span class="event-icon" aria-hidden="true">{{ mdi(item.icon, 18) }}</span>
+            <span class="event-body">
+              <span>{{ item.text }}</span>
+              {% if item.detail %}<span class="event-detail">{{ item.detail }}</span>{% endif %}
+              <time class="muted">{{ item.at|dt }}</time>
+            </span>
+          </li>
+        {% endfor %}
+      </ol>
+    {% else %}
+      <p class="muted">{{ t("No events in the last {days} days.", days=log_days) }}</p>
+    {% endif %}
+  </details>
 {% endblock %}

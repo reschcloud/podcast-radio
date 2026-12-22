@@ -73,6 +73,46 @@
     });
   });
 
+  // ------------------------------------------------------------ installable web app
+  // The service worker keeps the static files of this version and the offline page
+  // (ADR 0028). Browsers allow it only in a secure context: HTTPS with a trusted
+  // certificate, or localhost. Else remove an older worker and its cache.
+  var appRoot = document.body ? document.body.getAttribute("data-root") || "" : "";
+  if ("serviceWorker" in navigator) {
+    window.addEventListener("load", function () {
+      if (window.isSecureContext) {
+        navigator.serviceWorker
+          .register(appRoot + "/sw.js")
+          .catch(function () {
+            /* not allowed */
+          });
+      } else {
+        navigator.serviceWorker
+          .getRegistrations()
+          .then(function (list) {
+            list.forEach(function (registration) {
+              registration.unregister();
+            });
+          })
+          .catch(function () {
+            /* nothing to remove */
+          });
+        if (window.caches) {
+          window.caches
+            .keys()
+            .then(function (keys) {
+              keys.forEach(function (key) {
+                if (key.indexOf("podcast-radio-") === 0) window.caches.delete(key);
+              });
+            })
+            .catch(function () {
+              /* nothing to remove */
+            });
+        }
+      }
+    });
+  }
+
   // ------------------------------------------------------------ slug preview
   var slugInput = document.getElementById("slug");
   var slugPreview = document.getElementById("slug-preview");
@@ -297,6 +337,48 @@
     }, 0);
   });
 
+  // ------------------------------------------------------------ progress bars
+  // Live progress for a running download; shared by the station list and detail page.
+  var applyProgress = function (box, info) {
+    if (!box) return;
+    box.hidden = !info;
+    var text = box.querySelector("[data-progress-text]");
+    var bar = box.querySelector("[data-progress-bar]");
+    if (!info) {
+      if (text) text.textContent = "";
+      return;
+    }
+    var description = info.description || "";
+    if (text) text.textContent = description;
+    if (bar) {
+      bar.setAttribute("aria-label", description);
+      if (info.percent === null || info.percent === undefined) {
+        bar.removeAttribute("value");
+      } else {
+        bar.setAttribute("value", String(info.percent));
+      }
+    }
+  };
+  var ensureEpisodeProgress = function (row) {
+    var box = row.querySelector("[data-episode-progress]");
+    if (box) return box;
+    var cell = row.querySelector("td");
+    if (!cell) return null;
+    box = document.createElement("div");
+    box.className = "episode-progress";
+    box.setAttribute("data-episode-progress", "");
+    var bar = document.createElement("progress");
+    bar.setAttribute("max", "100");
+    bar.setAttribute("data-progress-bar", "");
+    var text = document.createElement("span");
+    text.className = "download-progress-text muted";
+    text.setAttribute("data-progress-text", "");
+    box.appendChild(bar);
+    box.appendChild(text);
+    cell.appendChild(box);
+    return box;
+  };
+
   // ------------------------------------------------------------ station status
   // Refresh the station page automatically; reload when the episode counts or the last
   // refresh change, unless the operator is editing the form.
@@ -313,6 +395,19 @@
       return counts.getAttribute("data-" + key) || "";
     }).join("/");
     var progress = document.getElementById("download-progress");
+    var episodeProgress = function (info) {
+      document.querySelectorAll("[data-episode-progress]").forEach(function (box) {
+        applyProgress(box, null);
+      });
+      if (!info || info.episode_id === null || info.episode_id === undefined) return;
+      var rows = document.querySelectorAll("[data-episode-id]");
+      for (var i = 0; i < rows.length; i++) {
+        if (rows[i].getAttribute("data-episode-id") === String(info.episode_id)) {
+          applyProgress(ensureEpisodeProgress(rows[i]), info);
+          return;
+        }
+      }
+    };
     var poll = function () {
       if (formDirty) return;
       if (document.hidden) {
@@ -339,12 +434,11 @@
             window.location.reload();
             return;
           }
-          if (progress) {
-            progress.hidden = !data.progress;
-            progress.textContent = data.progress || "";
-          }
+          var info = data.progress_info || null;
+          applyProgress(progress, info);
+          episodeProgress(info);
           // Poll faster while a download runs, so the progress moves.
-          if (data.downloading > 0) window.setTimeout(poll, 2000);
+          if (info || data.downloading > 0) window.setTimeout(poll, 2000);
           else if (data.pending > 0) window.setTimeout(poll, 5000);
           else window.setTimeout(poll, 10000);
         })
@@ -424,13 +518,27 @@
               total: station.total,
               refreshed: station.last_refresh_at || "",
               enabled: Boolean(station.enabled),
+              progress: station.progress || null,
             };
           });
           if (listSnapshot(items) !== listKnown) {
             window.location.reload();
             return;
           }
-          window.setTimeout(pollList, 5000);
+          items.forEach(function (station) {
+            var row = stationList.querySelector(
+              '[data-station-id="' + asText(station.id) + '"]'
+            );
+            if (!row) return;
+            applyProgress(
+              row.querySelector("[data-station-progress]"),
+              station.progress || null
+            );
+          });
+          var anyProgress = items.some(function (station) {
+            return Boolean(station.progress);
+          });
+          window.setTimeout(pollList, anyProgress ? 2000 : 5000);
         })
         .catch(function () {
           window.setTimeout(pollList, 15000);
@@ -487,7 +595,14 @@
         .then(function (data) {
           if (!data) return; // signed out: stop
           applyActivity(data);
-          activityTimer = window.setTimeout(pollActivity, 10000);
+          var activity = data.activity || {};
+          var downloadActive = Boolean(activity.download && activity.download.active);
+          var transcoding = Boolean(activity.load && activity.load.transcoding);
+          var streamsActive = Boolean(activity.streams && activity.streams.active);
+          activityTimer = window.setTimeout(
+            pollActivity,
+            downloadActive || transcoding ? 2000 : streamsActive ? 5000 : 10000
+          );
         })
         .catch(function () {
           activityTimer = window.setTimeout(pollActivity, 30000);
@@ -606,6 +721,27 @@
     }
   }
 
+  function artworkList() {
+    var items = [
+      ["data-artwork-1024", "1024x1024"],
+      ["data-artwork-512", "512x512"],
+      ["data-artwork-192", "192x192"],
+    ];
+    var body = document.body;
+    var list = [];
+    if (!body) return list;
+    items.forEach(function (item) {
+      var raw = body.getAttribute(item[0]);
+      if (!raw) return;
+      list.push({
+        src: new URL(raw, window.location.href).href,
+        sizes: item[1],
+        type: "image/png",
+      });
+    });
+    return list;
+  }
+
   function showNowPlaying(station, episode) {
     if (nowElement) {
       nowElement.hidden = !episode;
@@ -616,7 +752,7 @@
         title: episode || station,
         artist: station,
         album: "Podcast Radio",
-        artwork: [{ src: "static/favicon.svg", sizes: "any", type: "image/svg+xml" }],
+        artwork: artworkList(),
       });
     }
   }

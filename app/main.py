@@ -15,21 +15,31 @@ from sqlalchemy import text
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.sessions import SessionMiddleware
 
-from . import __version__, appsettings, i18n, updatecheck
+from . import __version__, appsettings, events, i18n, updatecheck
 from .config import get_settings
 from .db import SessionLocal, run_migrations
 from .i18n import t
 from .mix import sync_mix_station
 from .security import password_fingerprint, session_secret
 from .seed import seed_example_stations
-from .web import admin, auth, player
+from .web import admin, auth, player, pwa
 from .web.common import render, request_path, root_path
 from .worker import worker
 
 log = logging.getLogger(__name__)
 
 BASE_DIR = Path(__file__).resolve().parent
-PUBLIC_PATHS = {"/", "/login", "/healthz"}
+PUBLIC_PATHS = {
+    "/",
+    "/login",
+    "/healthz",
+    "/manifest.webmanifest",
+    "/sw.js",
+    "/offline",
+    "/apple-touch-icon.png",
+    "/apple-touch-icon-precomposed.png",
+    "/favicon.ico",
+}
 
 
 @asynccontextmanager
@@ -60,6 +70,7 @@ async def lifespan(app: FastAPI):
         sync_mix_station(db)
     worker.start()
     log.info("podcast-radio %s started", __version__)
+    events.record("app_started", "info", version=__version__)
     try:
         yield
     finally:
@@ -202,6 +213,7 @@ def create_app() -> FastAPI:
     app.include_router(auth.router)
     app.include_router(player.router)
     app.include_router(admin.router)
+    app.include_router(pwa.router)
 
     @app.get("/healthz", include_in_schema=False)
     def healthz():

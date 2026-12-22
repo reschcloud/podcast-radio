@@ -11,7 +11,17 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .. import activity, appsettings, feeds, notify, podcastsearch, updatecheck
+from .. import (
+    activity,
+    appsettings,
+    charts,
+    events,
+    feeds,
+    notify,
+    podcastsearch,
+    stats,
+    updatecheck,
+)
 from ..config import get_settings
 from ..db import get_db
 from ..i18n import t
@@ -20,7 +30,9 @@ from ..models import Episode, Station, utcnow
 from ..util import human_bytes, slugify, valid_slug
 from ..worker import worker
 from .common import (
-    download_description,
+    download_progress_info,
+    event_icon,
+    event_text,
     flash,
     form_bool,
     redirect_to,
@@ -42,6 +54,16 @@ def _not_found(request: Request):
     )
 
 
+def _download_progress(station: Station) -> dict | None:
+    """Structured progress of the running download when it belongs to this station."""
+    download = activity.current_download()
+    if download is None:
+        return None
+    if not any(episode.id == download["episode_id"] for episode in station.episodes):
+        return None
+    return download_progress_info(download)
+
+
 def _station_dict(station: Station) -> dict:
     episodes = station.episodes
     counts: dict[str, int] = {}
@@ -61,6 +83,7 @@ def _station_dict(station: Station) -> dict:
         "ready": counts.get("ready", 0),
         "pending": counts.get("pending", 0) + counts.get("downloading", 0),
         "failed": counts.get("failed", 0),
+        "progress": _download_progress(station),
     }
 
 
@@ -103,16 +126,6 @@ def _validate_station_form(
     if not slug and "slug" not in errors:
         errors["slug"] = t("Enter a short name.")
     return errors, title, feed_url, slug
-
-
-def _download_progress(station: Station) -> str:
-    """Text about the running download when it belongs to this station."""
-    download = activity.current_download()
-    if download is None:
-        return ""
-    if not any(episode.id == download["episode_id"] for episode in station.episodes):
-        return ""
-    return download_description(download)
 
 
 def _station_detail_render(
@@ -236,6 +249,7 @@ def station_create(
     db.commit()
     sync_mix_station(db)
     worker.wake()
+    events.record("station_added", "info", title=title)
     flash(request, t("Station added. The app reads the feed in the background."))
     return redirect_to(request, f"/admin/stations/{station.id}")
 
@@ -416,6 +430,7 @@ def station_edit(
     db.commit()
     sync_mix_station(db)
     worker.wake()
+    events.record("station_edited", "info", title=title)
     flash(request, t("Station saved."))
     return redirect_to(request, f"/admin/stations/{station.id}")
 
@@ -441,6 +456,7 @@ def stations_status(db: Session = Depends(get_db)):
                 "last_refresh_at": station.last_refresh_at.isoformat()
                 if station.last_refresh_at
                 else None,
+                "progress": data["progress"],
             }
         )
     return JSONResponse({"ok": True, "stations": items}, headers={"Cache-Control": "no-store"})
@@ -477,8 +493,10 @@ def station_toggle(
     sync_mix_station(db)
     worker.wake()
     if station.enabled:
+        events.record("station_on", "ok", title=station.title)
         flash(request, t("{title} is on. The app downloads the episodes now.", title=station.title))
     else:
+        events.record("station_off", "info", title=station.title)
         flash(request, t("{title} is off.", title=station.title))
     return redirect_to(request, "/admin")
 
@@ -490,6 +508,7 @@ def station_status(station_id: int, db: Session = Depends(get_db)):
     if station is None or station.is_mix:
         return JSONResponse({"ok": False}, status_code=404)
     data = _station_dict(station)
+    progress = data["progress"]
     return JSONResponse(
         {
             "ok": True,
@@ -501,7 +520,8 @@ def station_status(station_id: int, db: Session = Depends(get_db)):
             "last_refresh_at": station.last_refresh_at.isoformat()
             if station.last_refresh_at
             else None,
-            "progress": _download_progress(station),
+            "progress": progress["description"] if progress else "",
+            "progress_info": progress,
         },
         headers={"Cache-Control": "no-store"},
     )
@@ -566,6 +586,7 @@ def station_retry(
         episode.next_attempt_at = None
     db.commit()
     worker.wake()
+    events.record("station_retried", "info", title=station.title, n=len(failed))
     flash(request, t("The app downloads {n} episode(s) again.", n=len(failed)))
     return redirect_to(request, f"/admin/stations/{station_id}")
 
@@ -608,6 +629,7 @@ def station_delete(
     # Files go only after the commit: a failed commit must not leave episodes without files.
     feeds.remove_station_media(station_id)
     sync_mix_station(db)
+    events.record("station_deleted", "info", title=title)
     flash(request, t("Deleted {title}.", title=title))
     return redirect_to(request, "/admin")
 
@@ -619,11 +641,138 @@ def _format_mbps(kbps: int) -> str:
     return format(value.normalize(), "f")
 
 
+def _system_view(span: str, storage: feeds.StorageInfo) -> dict:
+    """Current usage bars, performance charts and the event log for Settings (ADR 0026/27)."""
+    data = stats.summary(span)
+    zone = get_settings().zone
+    start, end, step = data["start"], data["end"], data["step"]
+    totals = data["total"]
+
+    def pct(value: float) -> str:
+        return f"{value:.0f} %"
+
+    def deg(value: float) -> str:
+        return f"{value:.0f} °C"
+
+    chart_titles = {
+        "cpu": t("CPU"),
+        "mem": t("Memory"),
+        "temp": t("Temperature"),
+        "disk": t("Storage"),
+    }
+    charts_out = []
+    for key, unit, fmt, top, summary_fn in (
+        ("cpu", "%", pct, 100, "avg"),
+        ("mem", "%", pct, 100, "avg"),
+        ("temp", "°C", deg, None, "max"),
+        ("disk", "%", pct, 100, "avg"),
+    ):
+        chart = charts.line(
+            chart_titles[key],
+            unit,
+            data[key],
+            start,
+            end,
+            step,
+            span,
+            fmt,
+            zone,
+            top=top,
+        )
+        value = totals.get(f"{key}_avg") if summary_fn == "avg" else totals.get(f"{key}_max")
+        if value is not None:
+            if summary_fn == "avg":
+                chart.summary = t("Average: {value}", value=fmt(value))
+            else:
+                chart.summary = t("Highest: {value}", value=fmt(value))
+        charts_out.append(chart)
+
+    usage: list[dict] = []
+    bar = charts.usage(storage.used_bytes, storage.total_bytes)
+    if bar is not None:
+        usage.append(
+            {
+                "label": t("Storage"),
+                "value": t(
+                    "{free} free of {total}",
+                    free=human_bytes(storage.free_bytes),
+                    total=human_bytes(storage.total_bytes),
+                ),
+                "bar": bar,
+                "high": storage.low or bar["share"] >= 0.9,
+            }
+        )
+    memory = activity.memory_usage()
+    if memory is not None and memory[1] > 0:
+        bar = charts.usage(memory[0], memory[1])
+        if bar is not None:
+            usage.append(
+                {
+                    "label": t("Memory"),
+                    "value": t(
+                        "{used} of {total}",
+                        used=human_bytes(memory[0]),
+                        total=human_bytes(memory[1]),
+                    ),
+                    "bar": bar,
+                    "high": bar["share"] >= 0.9,
+                }
+            )
+    cpu_now = data["latest_cpu"]
+    if cpu_now is None:
+        cpu_now = activity.system_load().cpu_percent
+    if cpu_now is not None:
+        bar = charts.usage(cpu_now, 100)
+        if bar is not None:
+            usage.append(
+                {
+                    "label": t("CPU"),
+                    "value": t("{n} %", n=round(cpu_now)),
+                    "bar": bar,
+                    "high": bar["share"] >= 0.9,
+                }
+            )
+    temperature = activity.temperature_c()
+    if temperature is not None:
+        bar = charts.usage(temperature, 85)
+        if bar is not None:
+            usage.append(
+                {
+                    "label": t("Temperature"),
+                    "value": t("{n} °C", n=format(temperature, "g")),
+                    "bar": bar,
+                    "high": temperature >= 75,
+                }
+            )
+
+    log_items = []
+    for event in events.recent():
+        text, detail = event_text(event)
+        log_items.append(
+            {
+                "at": event["at"],
+                "level": event["level"] if event["level"] in ("ok", "warn", "error") else "info",
+                "text": text,
+                "detail": detail,
+                "icon": event_icon(str(event["kind"])),
+            }
+        )
+    return {
+        "usage": usage,
+        "charts": charts_out,
+        "empty": not totals["samples"],
+        "events": log_items,
+    }
+
+
 @router.get("/settings", response_class=HTMLResponse)
 def settings_page(request: Request, db: Session = Depends(get_db)):
     settings = get_settings()
     info = feeds.storage_info(settings)
     format_info = feeds.format_status(db)
+    span = request.query_params.get("range", "24h")
+    if span not in stats.RANGES:
+        span = "24h"
     return render(
         request,
         "admin_settings.html",
@@ -654,6 +803,9 @@ def settings_page(request: Request, db: Session = Depends(get_db)):
         allow_private_networks=appsettings.get_bool(db, "allow_private_networks", False),
         show_now_playing=appsettings.get_bool(db, "show_now_playing", False),
         human_bytes=human_bytes,
+        system=_system_view(span, info),
+        span=span,
+        log_days=events.EVENT_DAYS,
     )
 
 
@@ -742,6 +894,7 @@ def settings_format_reencode(
     queued = feeds.queue_outdated_for_reencode(db)
     db.commit()
     if queued:
+        events.record("reencode_queued", "info", n=queued)
         worker.wake()
         flash(
             request,

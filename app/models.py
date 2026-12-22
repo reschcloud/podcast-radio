@@ -100,3 +100,30 @@ class Setting(Base):
 
     key: Mapped[str] = mapped_column(String(128), primary_key=True)
     value: Mapped[str] = mapped_column(Text, default="", nullable=False)
+
+
+class Event(Base):
+    """Important events for the system log in Settings (ADR 0026)."""
+
+    __tablename__ = "events"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False, index=True
+    )
+    kind: Mapped[str] = mapped_column(String(64), nullable=False)
+    level: Mapped[str] = mapped_column(String(16), default="info", nullable=False)
+    data: Mapped[str] = mapped_column(Text, default="{}", nullable=False)
+
+
+class Stat(Base):
+    """One system sample every 5 minutes for the charts (ADR 0027)."""
+
+    __tablename__ = "stats"
+
+    ts: Mapped[int] = mapped_column(Integer, primary_key=True)
+    cpu_pct: Mapped[float | None] = mapped_column(Float)
+    load: Mapped[float | None] = mapped_column(Float)
+    mem_pct: Mapped[float | None] = mapped_column(Float)
+    temp_c: Mapped[float | None] = mapped_column(Float)
+    disk_pct: Mapped[float | None] = mapped_column(Float)

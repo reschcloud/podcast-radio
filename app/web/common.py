@@ -183,7 +183,7 @@ def status_indicators() -> dict:
     return {
         "orange": waiting > 0 or notice is not None or pruned_recent or format_outdated > 0,
         "red": storage_blocked,
-        "tooltip": " · ".join(parts),
+        "tooltip": "\n".join(parts),
         "activity": _activity_indicators(download, waiting_downloads),
     }
 
@@ -213,6 +213,24 @@ def format_mbps(bytes_per_second: float) -> str:
     return f"{mbps:.2f}"
 
 
+def download_progress_info(download: dict) -> dict:
+    """Structured live progress for the current download."""
+    total = max(0, int(download.get("total") or 0))
+    received = max(0, int(download.get("received") or 0))
+    phase = download.get("phase") or "download"
+    return {
+        "episode_id": download.get("episode_id"),
+        "phase": phase,
+        "received": received,
+        "total": total,
+        "percent": min(100, int(received * 100 / total)) if total > 0 else None,
+        "rate_mbps": (
+            format_mbps(download.get("rate_bps", 0.0)) if phase == "download" else "0.00"
+        ),
+        "description": download_description(download),
+    }
+
+
 def _activity_indicators(download: dict | None, waiting: int) -> dict:
     """Top bar icons: running download, outgoing streams and live system info."""
     result: dict[str, dict] = {}
@@ -224,7 +242,13 @@ def _activity_indicators(download: dict | None, waiting: int) -> dict:
         pending_text = (
             t("1 download pending") if waiting == 1 else t("{n} downloads pending", n=waiting)
         )
-        tip = t("Incoming traffic: {rate} Mbit/s", rate=rate) + " · " + pending_text
+        tip = "\n".join(
+            [
+                download_description(download),
+                t("Incoming traffic: {rate} Mbit/s", rate=rate),
+                pending_text,
+            ]
+        )
     result["download"] = {"active": download_active, "tooltip": tip}
 
     streams = activity.streams_by_station()
@@ -256,8 +280,137 @@ def _activity_indicators(download: dict | None, waiting: int) -> dict:
         parts.append(t("{n} episodes are being converted to MP3", n=transcoding))
     else:
         parts.append(t("No episodes are being converted"))
-    result["load"] = {"active": True, "busy": load.busy, "tooltip": " · ".join(parts)}
+    result["load"] = {
+        "active": True,
+        "busy": load.busy,
+        "transcoding": transcoding > 0,
+        "tooltip": "\n".join(parts),
+    }
     return result
+
+
+EVENT_ICONS = {
+    "app_started": "radio",
+    "login_ok": "login",
+    "login_failed": "login",
+    "login_locked": "login",
+    "logout": "logout",
+    "station_added": "plus",
+    "station_edited": "edit",
+    "station_on": "radio",
+    "station_off": "radio",
+    "station_deleted": "delete",
+    "station_retried": "refresh",
+    "feed_error": "rss",
+    "feed_ok": "rss",
+    "download_failed": "download-active",
+    "reencode_failed": "refresh",
+    "reencode_queued": "refresh",
+    "storage_low": "load-high",
+    "storage_ok": "load-high",
+    "storage_pruned": "delete",
+    "storage_prune_insufficient": "load-high",
+    "worker_error": "alert",
+    "update_available": "download-active",
+}
+
+
+def event_icon(kind: str) -> str:
+    return EVENT_ICONS.get(kind, "radio")
+
+
+def event_text(event: dict) -> tuple[str, str]:
+    """Localized line and detail of one system log event (ADR 0026)."""
+    kind = str(event.get("kind") or "")
+    data = event.get("data") if isinstance(event.get("data"), dict) else {}
+    title = str(data.get("title") or "")
+    station = str(data.get("station") or "")
+    ip = str(data.get("ip") or "")
+    version = str(data.get("version") or "")
+    message = str(data.get("message") or "")
+    if kind == "app_started":
+        return t("Podcast Radio {version} started.", version=version), ""
+    if kind == "login_ok":
+        return t("Signed in from {ip}.", ip=ip), ""
+    if kind == "login_failed":
+        return t("Sign-in from {ip} failed.", ip=ip), ""
+    if kind == "login_locked":
+        return t("Too many sign-in attempts from {ip}.", ip=ip), ""
+    if kind == "logout":
+        return t("Signed out from {ip}.", ip=ip), ""
+    if kind == "station_added":
+        return t("Added station {title}.", title=title), ""
+    if kind == "station_edited":
+        return t("Saved station {title}.", title=title), ""
+    if kind == "station_on":
+        return t("Switched on station {title}.", title=title), ""
+    if kind == "station_off":
+        return t("Switched off station {title}.", title=title), ""
+    if kind == "station_deleted":
+        return t("Deleted station {title}.", title=title), ""
+    if kind == "station_retried":
+        return (
+            t(
+                "Queued 1 failed episode of {title} again.",
+                title=title,
+            )
+            if data.get("n") == 1
+            else t(
+                "Queued {n} failed episodes of {title} again.",
+                title=title,
+                n=data.get("n", 0),
+            ),
+            "",
+        )
+    if kind == "feed_error":
+        return t("Feed refresh failed for {title}.", title=title), message
+    if kind == "feed_ok":
+        return t("Feed of {title} is reachable again.", title=title), ""
+    if kind == "download_failed":
+        return (
+            t("Download failed: {title} ({station}).", title=title, station=station),
+            message,
+        )
+    if kind == "reencode_failed":
+        return (
+            t("Conversion failed: {title} ({station}).", title=title, station=station),
+            message,
+        )
+    if kind == "reencode_queued":
+        return (
+            t("1 episode is queued for conversion.")
+            if data.get("n") == 1
+            else t("{n} episodes are queued for conversion.", n=data.get("n", 0)),
+            "",
+        )
+    if kind == "storage_low":
+        return t("Storage is low: {free} MB free.", free=data.get("free_mb", 0)), ""
+    if kind == "storage_ok":
+        return (
+            t(
+                "Storage has enough free space again: {free} MB free.",
+                free=data.get("free_mb", 0),
+            ),
+            "",
+        )
+    if kind == "storage_pruned":
+        count = data.get("n", 0)
+        return (
+            t("Deleted 1 old episode because storage is low.")
+            if count == 1
+            else t("Deleted {n} old episodes because storage is low.", n=count),
+            "",
+        )
+    if kind == "storage_prune_insufficient":
+        return (
+            t("Storage is low, and deleting old episodes cannot free enough space."),
+            "",
+        )
+    if kind == "worker_error":
+        return t("Background work failed."), message
+    if kind == "update_available":
+        return t("Version {version} is available.", version=version), ""
+    return kind, message
 
 
 def ensure_csrf(request: Request) -> str:

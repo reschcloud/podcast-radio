@@ -15,7 +15,7 @@ from datetime import timedelta
 
 from sqlalchemy import select
 
-from . import appsettings, feeds, notify, updatecheck
+from . import appsettings, events, feeds, notify, stats, updatecheck
 from .config import Settings, get_settings
 from .db import SessionLocal
 from .models import Episode, Station, utcnow
@@ -80,6 +80,11 @@ class Worker:
                 self._tick(settings)
             except Exception as exc:
                 log.exception("background worker tick failed")
+                events.record(
+                    "worker_error",
+                    "error",
+                    message=f"{type(exc).__name__}: {str(exc)[:250]}",
+                )
                 notify.notify_disruption(
                     "worker",
                     f"Background work failed ({type(exc).__name__}). See the container log.",
@@ -110,6 +115,7 @@ class Worker:
                 log.info("reset %d interrupted download(s)", len(stuck))
 
     def _tick(self, settings: Settings) -> None:
+        stats.sampler.maybe_sample()
         now = utcnow()
         due: list[int] = []
         with SessionLocal() as db:
@@ -129,8 +135,9 @@ class Worker:
             except Exception as exc:
                 log.info("refresh of station %s failed: %s", station_id, exc)
         feeds.log_storage_state(feeds.storage_info(settings), settings)
-        feeds.process_pending(settings, limit=3)
-        if feeds.process_reencode(settings, limit=1):
+        processed = feeds.process_pending(settings, limit=3)
+        reencoded = feeds.process_reencode(settings, limit=1)
+        if processed >= 3 or reencoded:
             # Continue with the next queued episode without waiting for the next tick.
             self._wake.set()
         updatecheck.check_for_update()

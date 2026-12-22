@@ -30,3 +30,7 @@ rewritten; a changed decision gets a new ADR that supersedes the old one.
 | [0022](0022-system-info-and-station-list.md) | System info in the top bar and station list controls | accepted |
 | [0023](0023-audio-format-gui-reencode.md) | Audio format in the GUI, library check and conversion | accepted |
 | [0024](0024-backups-without-media.md) | Backups without media; the app downloads missing episodes again | accepted |
+| [0025](0025-live-download-progress.md) | Live download progress and continuous worker batches | accepted |
+| [0026](0026-system-log.md) | System log in Settings | accepted |
+| [0027](0027-system-load-charts.md) | System load bars and performance charts in Settings | accepted |
+| [0028](0028-pwa-and-artwork-icons.md) | Installable web app (PWA) and high-resolution artwork | accepted |

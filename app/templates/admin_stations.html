@@ -41,6 +41,12 @@
               {% endif %}
               <span class="station-refresh muted">{{ t("Last refresh: {when}", when=station.last_refresh_at|ago) }}</span>
             </div>
+            <div class="station-progress" data-station-progress {% if not station.progress %}hidden{% endif %}>
+              <progress max="100" data-progress-bar
+                        aria-label="{{ station.progress.description if station.progress else '' }}"
+                        {% if station.progress and station.progress.percent is not none %}value="{{ station.progress.percent }}"{% endif %}></progress>
+              <span class="download-progress-text muted" data-progress-text>{{ station.progress.description if station.progress else '' }}</span>
+            </div>
             {% if station.last_error %}
               <div class="error-text">{{ t("The last feed refresh failed. Open the station to see the error.") }}</div>
             {% endif %}

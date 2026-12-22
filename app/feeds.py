@@ -29,7 +29,7 @@ import httpx
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import __version__, activity, appsettings, notify
+from . import __version__, activity, appsettings, events, notify
 from .config import Settings, get_settings
 from .db import SessionLocal
 from .models import Episode, Station, utcnow
@@ -138,8 +138,15 @@ def log_storage_state(info: StorageInfo, settings: Settings) -> None:
             info.min_free_mb,
             MIN_FREE_PERCENT,
         )
+        events.record(
+            "storage_low",
+            "warn",
+            free_mb=info.free_mb,
+            percent=round(info.free_percent, 1),
+        )
     elif not info.low and _storage_low_logged:
         log.info("storage OK again (%d MB free); downloads continue", info.free_mb)
+        events.record("storage_ok", "ok", free_mb=info.free_mb)
     _storage_low_logged = info.low
 
 
@@ -507,6 +514,7 @@ def refresh_station(station_id: int, *, client: httpx.Client | None = None) -> i
             f"feed:{station_id}",
             f"Feed refresh failed for {station_title}: {str(exc)[:250]}",
         )
+        events.record("feed_error", "warn", title=station_title, message=str(exc)[:300])
         raise
 
     added = 0
@@ -549,6 +557,7 @@ def refresh_station(station_id: int, *, client: httpx.Client | None = None) -> i
             station.description = feed.description[:2000]
         if feed.image_url:
             station.image_url = feed.image_url[:2000]
+        had_error = bool(station.last_error)
         station.last_refresh_at = utcnow()
         station.last_error = ""
         db.flush()
@@ -556,6 +565,8 @@ def refresh_station(station_id: int, *, client: httpx.Client | None = None) -> i
         db.commit()
     for path in removed_paths:
         path.unlink(missing_ok=True)
+    if had_error:
+        events.record("feed_ok", "ok", title=station_title)
     log.info(
         "station %s: %d new episode(s), %d removed by limit",
         station_id,
@@ -830,6 +841,7 @@ def download_episode(episode_id: int, *, client: httpx.Client | None = None) -> 
         log.warning("episode %s failed: %s", episode_id, exc)
         low_space = isinstance(exc, StorageLowError)
         retry_at = None
+        final_failed = False
         with SessionLocal() as db:
             episode = db.get(Episode, episode_id)
             if episode is not None:
@@ -841,12 +853,14 @@ def download_episode(episode_id: int, *, client: httpx.Client | None = None) -> 
                     wait = _retry_delay(episode.attempts)
                     if wait is None:
                         episode.status = "failed"
+                        final_failed = True
                     else:
                         retry_at = utcnow() + wait
                         episode.status = "pending"
                         episode.next_attempt_at = retry_at
                 else:
                     episode.status = "failed"
+                    final_failed = True
                 db.commit()
         if retry_at is not None:
             log.info("episode %s: next try at %s", episode_id, retry_at.isoformat())
@@ -864,6 +878,14 @@ def download_episode(episode_id: int, *, client: httpx.Client | None = None) -> 
                 f"download:{station_id}",
                 f"Download failed for {station_title} – {episode_title}: {str(exc)[:200]}",
             )
+            if final_failed:
+                events.record(
+                    "download_failed",
+                    "error",
+                    title=episode_title,
+                    station=station_title,
+                    message=str(exc)[:300],
+                )
         return False
     finally:
         activity.download_finished()
@@ -1017,6 +1039,13 @@ def reencode_episode(episode_id: int) -> bool:
             if episode is not None and episode.status == "ready":
                 _requeue_download(episode, "converting failed; downloading again")
                 db.commit()
+        events.record(
+            "reencode_failed",
+            "warn",
+            title=episode_title,
+            station=station_title,
+            message=str(exc)[:300],
+        )
         return False
     finally:
         activity.download_finished()
@@ -1103,6 +1132,7 @@ def prune_oldest_for_space(settings: Settings | None = None) -> int:
             "Storage low, and deleting old episodes cannot free enough space. "
             "Downloads are paused. Free space on the disk (for example old backups).",
         )
+        events.record("storage_prune_insufficient", "warn")
         return 0
     while removed < 1000 and storage_low(settings):
         with SessionLocal() as db:
@@ -1146,6 +1176,7 @@ def prune_oldest_for_space(settings: Settings | None = None) -> int:
             "storage_pruned",
             f"Low storage, removed {removed} oldest episode(s) to free space.",
         )
+        events.record("storage_pruned", "info", n=removed)
     return removed
 
 

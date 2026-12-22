@@ -83,6 +83,11 @@ docker compose -f compose.yaml -f compose.dev.yaml run --rm --entrypoint pytest 
   `app/static/`.
 - `app/activity.py` – in-process live state for the top bar: running download, streams
   per station, system load (ADR 0021).
+- `app/events.py` – bounded event table (30 days, max 5000 rows) for the system log in
+  Settings; `app/stats.py` – 5-minute system samples and chart summary; `app/charts.py` –
+  SVG chart geometry. `app/web/pwa.py` serves the web manifest, service worker, offline
+  page and root icon shortcuts; `app/static/icons/` holds the PNG/ICO icons drawn by
+  `scripts/app_icons.py`.
 - `app/i18n.py` + `app/locales/de.json` – English message IDs, German catalog.
   `tests/test_i18n.py` fails on missing, unused or placeholder-mismatched entries.
 - `app/podcastsearch.py` – server-side podcast search via the public Apple Podcasts (iTunes
@@ -205,14 +210,18 @@ docker compose -f compose.yaml -f compose.dev.yaml run --rm --entrypoint pytest 
   none runs, an update is available or episodes were pruned in the last 24 hours; red
   if storage is low and downloads are blocked (global prune off, no eligible episode, or
   pruning cannot free enough). The tooltip lists the active reasons.
-- **Activity icons** (`app/activity.py`, ADR 0022): arrow down only while bytes download
-  (`feeds.download_episode` reports start, progress, conversion, end; the tooltip shows
-  incoming Mbit/s and pending downloads), headphones for running streams (counted per
-  station in `player._counted`), and a speedometer that is always visible with CPU,
-  memory, temperature when readable and transcoding state; CPU or memory at 90 % or more
-  marks it busy. In-process state only; `GET /admin/activity` feeds the 10-second poll in
-  `app.js`. Station list and detail refresh automatically via `/admin/stations/status`
-  and `/admin/stations/{id}/status`; the detail progress line comes from the latter.
+- **Activity icons** (`app/activity.py`, ADR 0022, 0025): arrow down only while bytes
+  download (`feeds.download_episode` reports start, progress, conversion, end; the tooltip
+  shows the running episode with progress, incoming Mbit/s and pending downloads),
+  headphones for running streams (counted per station in `player._counted`), and a
+  speedometer that is always visible with CPU, memory, temperature when readable and
+  transcoding state; CPU or memory at 90 % or more marks it busy. In-process state only;
+  `GET /admin/activity` feeds the adaptive poll in `app.js` (2 s during downloads or
+  conversions, 5 s for streams, 10 s otherwise). Station list and detail refresh
+  automatically via `/admin/stations/status` and `/admin/stations/{id}/status`; both
+  endpoints return structured `progress`/`progress_info` for the running episode and the
+  pages show a live progress bar. The worker wakes itself immediately after a full batch
+  of pending downloads (ADR 0025).
 - **Telegram notifications** (ADR 0015) never log the bot token (`httpx`/`httpcore`
   loggers are set to WARNING in lifespan) and never send it to the browser: the settings
   field is write-only (empty keeps the stored token). `notify_disruption` throttles repeated
@@ -224,6 +233,24 @@ docker compose -f compose.yaml -f compose.dev.yaml run --rm --entrypoint pytest 
 - **Update check** follows STANDARD.md section 4: at most once a day, no request in a `dev`
   build, `User-Agent: podcast-radio/<version>`, silent on errors, off via
   `PODCAST_RADIO_UPDATE_CHECK=false` or the Settings switch.
+- **System log** (`app/events.py`, ADR 0026): `events.record(kind, level, **data)` opens
+  its own session and never raises; events are pruned to 30 days and at most 5000 rows.
+  Never put passwords, tokens or secrets into event data. Text is rendered at display
+  time in `app/web/common.py:event_text` with literal `t("...")` calls so the i18n test
+  sees every key; new kinds need an entry in `EVENT_ICONS` and `event_text`.
+- **System load** (`app/stats.py`, `app/charts.py`, ADR 0027): the worker calls
+  `stats.sampler.maybe_sample()` once per 5-minute bucket and writes `stats` only when a
+  CPU delta exists (a restart in the same bucket must not overwrite a row with NULL).
+  Charts are server-rendered SVG without inline script/style; keep one measure per chart
+  and a `<title>` on every hit target. Current bars read live values where possible.
+- **PWA** (`app/web/pwa.py`, `app/static/sw.js`, ADR 0028): `/manifest.webmanifest`,
+  `/sw.js`, `/offline`, `/apple-touch-icon.png`, `/apple-touch-icon-precomposed.png` and
+  `/favicon.ico` are public. The service worker caches only versioned static files and
+  the offline page; never cache pages, streams or status endpoints. Static asset URLs in
+  templates carry `?v={{ app_version }}`; the manifest lists PNG icons only, no SVG.
+  The Media Session artwork uses the 1024/512/192 px PNGs (not the SVG favicon) so the
+  iPhone lock screen stays sharp. Regenerate icons with `python3 scripts/app_icons.py`
+  (needs Pillow; the generated files are committed).
 - **Third-party icons:** MDI 7.4.47 paths are generated by `scripts/mdi_icons.py` into
   `app/icons_mdi.py`; add new names to `SYMBOLS` in `app/icons.py` and rerun the script, and
   keep `THIRD_PARTY_NOTICES.md` and `REUSE.toml` in sync.
@@ -236,7 +263,8 @@ docker compose -f compose.yaml -f compose.dev.yaml run --rm --entrypoint pytest 
   (login, CSRF, station CRUD and on/off, feed URL test endpoint, confirmation page,
   settings), the update check, episode limit/storage/pruning/mix features, Telegram
   notifications (`test_notify.py`), preflight, migrations against the models, podcast
-  search, activity icons (`test_activity.py`), limits and safeguards
+  search, activity icons (`test_activity.py`), system log/stats/settings charts and PWA
+  routes (`test_system.py`), limits and safeguards
   (`test_hardening.py`: private addresses, size caps, retries, login limit, health check,
   stream limit, secure cookie) and i18n catalog sync.
 - Async generators are tested with `asyncio.run(...)`; no extra plugin.

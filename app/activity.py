@@ -181,10 +181,10 @@ def _cpu_percent() -> int | None:
     return round(load / cpus * 100)
 
 
-def _memory_percent(
+def memory_usage(
     cgroup: Path = Path("/sys/fs/cgroup"), meminfo: Path = Path("/proc/meminfo")
-) -> int | None:
-    # In the container, the cgroup limit (mem_limit in compose.yaml) is what runs out.
+) -> tuple[int, int] | None:
+    """(used, total) bytes of RAM; the cgroup limit applies inside the container."""
     limit = _read(cgroup / "memory.max")
     current = _read(cgroup / "memory.current")
     if limit and current and limit.isdigit() and current.isdigit() and int(limit) > 0:
@@ -195,7 +195,8 @@ def _memory_percent(
             key, _, value = line.partition(" ")
             if key == "inactive_file" and value.isdigit():
                 used = max(0, used - int(value))
-        return min(100, round(used / int(limit) * 100))
+        total = int(limit)
+        return min(used, total), total
     text = _read(meminfo)
     if not text:
         return None
@@ -209,7 +210,17 @@ def _memory_percent(
     available = values.get("MemAvailable")
     if total <= 0 or available is None:
         return None
-    return round((total - available) / total * 100)
+    # /proc/meminfo reports kibibytes; the rest of the app works in bytes.
+    return max(0, total - available) * 1024, total * 1024
+
+
+def _memory_percent(
+    cgroup: Path = Path("/sys/fs/cgroup"), meminfo: Path = Path("/proc/meminfo")
+) -> int | None:
+    usage = memory_usage(cgroup, meminfo)
+    if usage is None or usage[1] <= 0:
+        return None
+    return min(100, round(usage[0] / usage[1] * 100))
 
 
 def _temperature_c(
@@ -239,6 +250,10 @@ def _temperature_c(
     if not readings:
         return None
     return round(max(readings), 1)
+
+
+def temperature_c() -> float | None:
+    return _temperature_c()
 
 
 def system_load() -> SystemLoad:

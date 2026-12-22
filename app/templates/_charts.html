@@ -1,0 +1,22 @@
+{# Charts of Settings (charts.py, ADR 0027): SVG without script or style attributes;
+   <title> on each hit target is the tooltip. #}
+{% macro chart(c) %}
+<figure class="chart">
+  <figcaption><strong>{{ c.title }}</strong>{% if c.summary %} <span class="muted">{{ c.summary }}</span>{% endif %}</figcaption>
+  {% if c.empty %}
+  <p class="muted chart-empty">{{ t("No data in this range.") }}</p>
+  {% else %}
+  <svg class="chart-svg" viewBox="0 0 {{ c.width }} {{ c.height }}" role="img" aria-label="{{ c.title }}">
+    {% for y, label in c.yticks %}<line class="grid" x1="{{ c.left }}" x2="{{ c.right }}" y1="{{ y }}" y2="{{ y }}"/><text class="axis" x="{{ c.left - 8 }}" y="{{ y + 5 }}" text-anchor="end">{{ label }}</text>{% endfor %}
+    {% for x, label in c.xticks %}<text class="axis" x="{{ x }}" y="{{ c.height - 6 }}" text-anchor="middle">{{ label }}</text>{% endfor %}
+    {% if c.area %}<path class="area" d="{{ c.area }}"/><path class="line" d="{{ c.path }}"/>{% endif %}
+    {% for x, y, label in c.hits %}<circle class="hit" cx="{{ '%.1f' % x }}" cy="{{ '%.1f' % y }}" r="6"><title>{{ label }}</title></circle>{% endfor %}
+  </svg>
+  {% endif %}
+</figure>
+{% endmacro %}
+
+{% macro usage_bar(bar, high=False) %}
+{# widths in percent of the drawing, not a stretched viewBox: the ends stay round #}
+<svg class="usage-bar{% if high %} high{% endif %}" aria-hidden="true"><rect class="track" x="0" y="0" width="100%" height="8" rx="4"/><rect class="fill" x="0" y="0" width="{{ [bar.width, 2] | max }}%" height="8" rx="4"/></svg>
+{% endmacro %}

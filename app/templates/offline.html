@@ -1,0 +1,27 @@
+<!doctype html>
+{# What an installed web app shows when the server cannot be reached (ADR 0028). The
+   service worker keeps it, so it holds no sign-in state and links only cached files. #}
+<html lang="{{ lang }}">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#111214">
+  <title>{{ t("Offline") }} – Podcast Radio</title>
+  <script src="{{ root }}/static/theme.js?v={{ app_version }}"></script>
+  <link rel="stylesheet" href="{{ root }}/static/style.css?v={{ app_version }}">
+  <link rel="icon" href="{{ root }}/static/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="{{ root }}/static/icons/icon-192.png?v={{ app_version }}" type="image/png" sizes="192x192">
+  <link rel="manifest" href="{{ root }}/manifest.webmanifest">
+  <link rel="apple-touch-icon" sizes="180x180" href="{{ root }}/static/icons/apple-touch-icon.png?v={{ app_version }}">
+</head>
+<body class="player-page">
+  <main id="main" class="container" tabindex="-1">
+    <section class="card narrow-card empty-state">
+      <h1 class="page-title">{{ t("Offline") }}</h1>
+      <p>{{ t("The app cannot reach the server. Check the connection and try again.") }}</p>
+      <a class="btn" href="{{ root }}/">{{ t("Try again") }}</a>
+    </section>
+  </main>
+  <script src="{{ root }}/static/app.js?v={{ app_version }}"></script>
+</body>
+</html>

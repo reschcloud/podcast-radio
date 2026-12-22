@@ -15,7 +15,7 @@ from typing import Literal
 import httpx
 from sqlalchemy.orm import Session
 
-from . import __version__, appsettings
+from . import __version__, appsettings, events
 from .config import get_settings
 from .db import SessionLocal
 
@@ -95,12 +95,15 @@ def load_preferences(db: Session) -> None:
 
 def remember_state(release: Release | None, checked: datetime) -> None:
     global _latest, _checked_at
+    previous = _latest
     _latest = release.version if release else None
     _checked_at = checked
     with SessionLocal() as db:
         appsettings.set_setting(db, SETTING_LATEST, _latest or "")
         appsettings.set_setting(db, SETTING_CHECKED, checked.isoformat())
         db.commit()
+    if release is not None and release.version != previous and update_available() is not None:
+        events.record("update_available", "info", version=release.version)
 
 
 def update_available(current: str | None = None) -> Release | None:

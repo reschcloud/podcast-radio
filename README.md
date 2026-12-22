@@ -57,8 +57,12 @@ und ihren Daten zurück.
   automatisch neu.
 - **Player fürs Handy:** Sender antippen zum Hören, nochmals antippen zum Beenden. Ein
   Leuchten zeigt Puffern und Wiedergabe; Text erscheint nur bei Problemen. Der
-  Sperrbildschirm und das Auto zeigen die laufende Folge (Media Session); im Player selbst
-  ist das in den Einstellungen einschaltbar.
+  Sperrbildschirm und das Auto zeigen die laufende Folge und ein hochauflösendes Icon
+  (Media Session); im Player selbst ist die Folge in den Einstellungen einschaltbar.
+- **Als App installierbar (PWA):** Über HTTPS (oder auf `localhost`) lässt sich die App
+  in Chrome und Edge als App installieren; iOS fügt sie über „Zum Home-Bildschirm“ hinzu.
+  Sie hat ein eigenes Icon, einen Startbildschirm und zeigt offline eine Hinweisseite.
+  Die Icons liegen als PNG in den Größen 192, 512, maskierbar und als Apple-Touch-Icon vor.
 - **Eine Live-Zeitleiste pro Sender:** Alle hören dieselbe gemischte Reihenfolge und Stelle.
 - **Mix-Sender:** Sind mehr als ein Sender eingeschaltet, erscheint der Sender **Mix** mit
   allen Folgen aller eingeschalteten Sender in zufälliger Reihenfolge.
@@ -76,15 +80,21 @@ und ihren Daten zurück.
   gelöschten Folgen sendet die App eine Nachricht. Bot-Token und Chat-ID in den
   Einstellungen eintragen; dort gibt es eine Anleitung und eine Testnachricht.
 - **Statuspunkte und Aktivität:** Angemeldet zeigt die Kopfzeile oben rechts:
-  - Pfeil nach unten: ein Download läuft (Tooltip: eingehender Traffic in Mbit/s und
-    wartende Downloads).
+  - Pfeil nach unten: ein Download läuft (Tooltip: laufende Folge mit Fortschritt,
+    eingehender Traffic in Mbit/s und wartende Downloads).
   - Kopfhörer: Streams laufen (Tooltip: Anzahl je Sender).
   - Tacho: immer sichtbar mit CPU-Last, Arbeitsspeicher, Temperatur (wenn lesbar) und
     laufender Umwandlung.
   - Punkt: wartende Downloads, neue Versionen und Folgen in einem alten Audioformat
     (orange) oder blockierte Downloads (rot).
 
-  Die Anzeige aktualisiert sich alle 10 Sekunden.
+  Während Downloads oder Umwandlungen laufen, aktualisiert sich die Anzeige alle 2 Sekunden;
+  Senderliste und Senderseite zeigen den Fortschritt der laufenden Folge mit Balken.
+- **Systemauslastung und Systemprotokoll:** In den Einstellungen zeigt die Karte
+  **Systemauslastung** aktuelle Balken für Speicherplatz, Arbeitsspeicher, CPU und
+  Temperatur sowie Diagramme der letzten 24 Stunden oder 30 Tage. Das **Systemprotokoll**
+  listet die Ereignisse der letzten 30 Tage (Anmeldungen, Senderänderungen, Feed- und
+  Downloadfehler, Speicherplatz, Updates und Hintergrundfehler).
 - **Keine Inhalte von Dritten im Browser**, Oberfläche auf Deutsch und Englisch, helles und
   dunkles Design.
 

@@ -11,6 +11,7 @@ from collections import deque
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse
 
+from .. import events
 from ..config import get_settings
 from ..i18n import t
 from ..security import password_fingerprint
@@ -90,6 +91,7 @@ def login_submit(
     verify_csrf(request, {"_csrf": csrf_token})
     client = request.client.host if request.client else "unknown"
     if _rate_limited(client):
+        events.record("login_locked", "warn", ip=client)
         return render(
             request,
             "login.html",
@@ -109,6 +111,7 @@ def login_submit(
     )
     if not (username_ok and password_ok):
         _record_failure(client)
+        events.record("login_failed", "warn", ip=client)
         return render(
             request,
             "login.html",
@@ -125,11 +128,14 @@ def login_submit(
     request.session["pwf"] = password_fingerprint(settings)
     ensure_csrf(request)
     request.state.user = settings.admin_user
+    events.record("login_ok", "ok", ip=client)
     return redirect_to(request, safe_next(next))
 
 
 @router.post("/logout")
 def logout(request: Request, csrf_token: str = Form("", alias="_csrf")):
     verify_csrf(request, {"_csrf": csrf_token})
+    client = request.client.host if request.client else "unknown"
     request.session.clear()
+    events.record("logout", "info", ip=client)
     return redirect_to(request, "/")

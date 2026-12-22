@@ -78,14 +78,20 @@ def test_top_bar_shows_download_stream_and_load(client, clean_activity, monkeypa
     data = client.get("/admin/activity").json()
     download = data["activity"]["download"]
     assert download["active"] is True
+    assert "Downloading Episode One (Test Station)" in download["tooltip"]
     assert "Incoming traffic: 8.00 Mbit/s" in download["tooltip"]
     assert "downloads pending" in download["tooltip"]
+    assert "\n" in download["tooltip"]
+    assert " · " not in download["tooltip"]
+    assert data["activity"]["load"]["transcoding"] is False
     assert data["activity"]["streams"]["tooltip"] == "1 stream: Mix (1)"
     assert data["activity"]["load"]["active"] is True
     assert data["activity"]["load"]["busy"] is True
     assert "CPU load: 97 %" in data["activity"]["load"]["tooltip"]
     assert "Memory in use: 40 %" in data["activity"]["load"]["tooltip"]
     assert "Temperature: 52.5 °C" in data["activity"]["load"]["tooltip"]
+    assert "\n" in data["activity"]["load"]["tooltip"]
+    assert " · " not in data["activity"]["load"]["tooltip"]
 
     page = client.get("/admin")
     assert 'data-activity="download"' in page.text
@@ -97,6 +103,7 @@ def test_top_bar_shows_download_stream_and_load(client, clean_activity, monkeypa
     assert data["activity"]["download"]["active"] is False
     assert data["activity"]["download"]["tooltip"] == ""
     assert "1 episode is being converted to MP3" in data["activity"]["load"]["tooltip"]
+    assert data["activity"]["load"]["transcoding"] is True
 
 
 def test_station_status_reports_own_download(client, clean_activity):
@@ -124,13 +131,45 @@ def test_station_status_reports_own_download(client, clean_activity):
     data = client.get(f"/admin/stations/{station_id}/status").json()
     assert data["downloading"] == 1
     assert data["progress"] == ""
+    assert data["progress_info"] is None
 
     activity.download_started(episode_id, "Running", "Live")
+    activity.download_progress(5_000_000, 10_000_000)
     data = client.get(f"/admin/stations/{station_id}/status").json()
     assert data["progress"].startswith("Downloading Running (Live)")
+    info = data["progress_info"]
+    assert info["episode_id"] == episode_id
+    assert info["percent"] == 50
+    assert info["total"] == 10_000_000
     page = client.get(f"/admin/stations/{station_id}")
     assert 'id="download-progress"' in page.text
+    assert f'data-episode-id="{episode_id}"' in page.text
+    assert "data-episode-progress" in page.text
     assert "Downloading Running (Live)" in page.text
+    assert "data-progress-bar" in page.text
+    assert 'value="50"' in page.text
+
+    listing = client.get("/admin/stations/status").json()
+    entry = next(item for item in listing["stations"] if item["id"] == station_id)
+    assert entry["progress"]["episode_id"] == episode_id
+    assert entry["progress"]["percent"] == 50
+
+
+def test_worker_continues_when_a_batch_was_full(isolated, monkeypatch):
+    from app import feeds, updatecheck
+    from app.config import get_settings
+    from app.worker import Worker
+
+    monkeypatch.setattr(feeds, "process_reencode", lambda settings=None, limit=1: 0)
+    monkeypatch.setattr(updatecheck, "check_for_update", lambda: None)
+    monkeypatch.setattr(feeds, "process_pending", lambda settings=None, limit=3: 2)
+    worker = Worker()
+    worker._tick(get_settings())
+    assert not worker._wake.is_set()
+
+    monkeypatch.setattr(feeds, "process_pending", lambda settings=None, limit=3: 3)
+    worker._tick(get_settings())
+    assert worker._wake.is_set()
 
 
 def test_temperature_from_sysfs(tmp_path):
