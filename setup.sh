@@ -36,7 +36,7 @@ DATA_DIRS="data"         # everything persistent; part of every backup
 BACKUP_EXCLUDE="data/media data/tmp" # not in backups, kept on restore: the app downloads missing episodes again
 KEEP_BACKUPS=7           # backups to keep in backups/ (all backup types)
 WAIT_SECONDS=600         # how long to wait for "healthy" (migrations can be slow)
-FALLBACK_VERSION="0.7.1" # only if GitHub cannot be asked (rate limit); scripts/release.sh keeps it current
+FALLBACK_VERSION="0.8.0" # only if GitHub cannot be asked (rate limit); scripts/release.sh keeps it current
 ADMIN_PASSWORD_CHOSEN="" # set by hook_configure_env, read by hook_after_install
 
 # Hooks: override in this section if the app needs more than the defaults. They run in the
