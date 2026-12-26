@@ -209,6 +209,8 @@ docker compose -f compose.yaml -f compose.dev.yaml run --rm --entrypoint pytest 
   and `data/tmp` (`BACKUP_EXCLUDE`, ADR 0024); a restore keeps `data/media`, and
   `feeds.reconcile_media` at worker start queues ready episodes without a file for a new
   download and deletes media files no episode refers to.
+- **`setup.sh` cleans up before it writes** (ADR 0031): surplus backups and old images of this app
+  first, then the check of the free space. A rollback checks the archive before it deletes data.
 - **Never commit `.env`, secrets, `data/`, `backups/` or real personal data.** The repo is
   public: no absolute or personal paths, user or server names in tracked files.
 - **Status dots in the top bar** (`app/web/common.py:status_indicators`, ADR 0015, 0021):
@@ -278,7 +280,7 @@ docker compose -f compose.yaml -f compose.dev.yaml run --rm --entrypoint pytest 
 - Tests set `PODCAST_RADIO_*` env in `tests/conftest.py` before importing app modules and
   use a fresh temporary `data/` directory per test (engine/settings reset in fixtures).
 - Not tested automatically: passkeys and AutoFill on real devices, real podcast feeds, real
-  container build, `setup.sh` (test with stubbed `docker`/`curl` when changing it).
+  container build, `setup.sh` with real Docker (`test_setup_script.py` uses stand-ins).
 
 ## Release
 

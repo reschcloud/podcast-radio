@@ -36,3 +36,4 @@ rewritten; a changed decision gets a new ADR that supersedes the old one.
 | [0028](0028-pwa-and-artwork-icons.md) | Installable web app (PWA) and high-resolution artwork | accepted |
 | [0029](0029-password-only-login.md) | Sign-in with the password only | accepted |
 | [0030](0030-passkeys.md) | Passkeys in addition to the password | accepted |
+| [0031](0031-clean-up-before-updates-and-backups.md) | `setup.sh` cleans up before it writes | accepted |

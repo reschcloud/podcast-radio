@@ -270,7 +270,8 @@ nach einer Wiederherstellung Folgen, lädt die App sie beim Start erneut herunte
 die der Feed nicht mehr anbietet, sind dann verloren; wer sie behalten will, kopiert
 `data/media/` selbst auf ein anderes System.
 
-Das Skript behält die 7 neuesten Backups. Passt ein Backup nicht mehr auf die Festplatte,
+Das Skript behält die 7 neuesten Backups, das letzte vor einem Update bleibt immer. Vor jedem
+Backup und Update räumt es zuerst auf und löscht dabei auch alte Images der App. Passt ein Backup nicht mehr auf die Festplatte,
 bricht es ab und ändert nichts; alte Backups dann löschen oder auf ein anderes System
 kopieren.
 
