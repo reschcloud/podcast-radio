@@ -13,7 +13,7 @@ Libraries installed as dependencies at build time:
 
 - **Python packages** from `requirements.txt` (FastAPI, Starlette, Uvicorn, SQLAlchemy,
   Alembic, feedparser, httpx, Jinja2, itsdangerous, pydantic, pydantic-settings,
-  python-multipart, tzdata and their transitive dependencies) are installed as separate
+  python-multipart, tzdata, webauthn and their transitive dependencies) are installed as separate
   packages; their license texts are part of each package in the image
   (`site-packages/<package>-<version>.dist-info/`).
 - **Debian packages** in the `python:3.15-slim` base image and the installed `ffmpeg`,

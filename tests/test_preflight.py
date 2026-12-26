@@ -10,7 +10,6 @@ from app.config import Settings
 def test_preflight_rejects_short_password(monkeypatch, capsys):
     settings = Settings(
         secret_key="a-very-long-secret-key-that-is-long-enough",
-        admin_user="admin",
         admin_password="short",
         allow_insecure_defaults=False,
     )
@@ -25,7 +24,6 @@ def test_preflight_rejects_short_password(monkeypatch, capsys):
 def test_preflight_accepts_valid_configuration(monkeypatch, capsys):
     settings = Settings(
         secret_key="a-very-long-secret-key-that-is-long-enough",
-        admin_user="admin",
         admin_password="a-long-enough-password",
         allow_insecure_defaults=False,
     )

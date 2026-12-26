@@ -70,7 +70,6 @@ def test_system_log_records_events_and_shows_them_in_settings(client):
         "/login",
         data={
             "_csrf": _csrf(page.text),
-            "username": "admin",
             "password": "wrong-password",
             "next": "/",
         },

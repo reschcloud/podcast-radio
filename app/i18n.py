@@ -85,6 +85,12 @@ JS_MESSAGES: tuple[str, ...] = (
     "Enter at least 2 characters to search.",
     "Selected.",
     "{n} episodes",
+    "Passkeys work only with a domain name, not with an IP address.",
+    "Passkeys work only over HTTPS with a valid certificate.",
+    "This browser does not support passkeys.",
+    "This device already has a passkey for Podcast Radio.",
+    "Cancelled, or there is no matching passkey.",
+    "The passkey could not be used. Try again.",
 )
 
 

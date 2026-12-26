@@ -22,6 +22,7 @@ SYMBOLS = {
     "theme-dark": "weather-night",
     "login": "login",
     "logout": "logout",
+    "passkey": "fingerprint",
     "arrow-left": "arrow-left",
     "rss": "rss",
     "play": "play",

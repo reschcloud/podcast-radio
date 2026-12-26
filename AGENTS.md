@@ -68,7 +68,7 @@ docker compose -f compose.yaml -f compose.dev.yaml run --rm --entrypoint pytest 
   Uvicorn starts; `app/healthcheck.py` – container healthcheck client; `app/util.py` –
   slugs, sizes, durations; `app/icons.py` – MDI icon helper.
 - `app/models.py` + `app/migrations/` – SQLite schema: stations, episodes (with retry
-  counter), per-station playback state (`station_states`), key/value settings. Schema
+  counter), per-station playback state (`station_states`), key/value settings, passkeys. Schema
   changes only through Alembic migrations.
 - `app/feeds.py` – feed fetching (WordPress pagination `?paged=N`) with address check and
   size/time limits, feed parsing, download queue with retries, ffmpeg transcoding to one
@@ -78,9 +78,9 @@ docker compose -f compose.yaml -f compose.dev.yaml run --rm --entrypoint pytest 
 - `app/worker.py` – single background thread: due feed refreshes, pending downloads, daily
   update check; restarts its loop after errors and reports progress for `/healthz`.
 - `app/web/` – routers (`player.py` public player, stream and now-playing endpoint,
-  `auth.py` login/logout, `admin.py` station/settings management and `/admin/activity`) and
-  `common.py` template helpers; templates in `app/templates/`, static JS/CSS in
-  `app/static/`.
+  `auth.py` login/logout and passkey sign-in, `admin.py` station/settings management and
+  `/admin/activity`) and `common.py` template helpers; templates in `app/templates/`, static
+  JS/CSS in `app/static/`.
 - `app/activity.py` – in-process live state for the top bar: running download, streams
   per station, system load (ADR 0021).
 - `app/events.py` – bounded event table (30 days, max 5000 rows) for the system log in
@@ -97,8 +97,8 @@ docker compose -f compose.yaml -f compose.dev.yaml run --rm --entrypoint pytest 
   notifications for disruptions (bot token and chat ID are settings in the DB, editable in
   Settings → Telegram; empty = off) with a 60-minute per-key cooldown stored in
   `notification_state`;
-  `app/security.py` – session key derivation and password fingerprint; GUI credentials come
-  from `.env` (ADR 0011).
+  `app/security.py` – session key derivation and password fingerprint; the GUI password comes
+  from `.env` (ADR 0029); `app/passkeys.py` – passkeys (WebAuthn, ADR 0030).
 - `app/seed.py` – seeds the two disabled example stations (Photography Matters, Audiodump)
   once into an empty station table (`example_stations_seeded` setting), called from lifespan;
   tests create stations directly, so the seed only runs in real app startup (`client`
@@ -134,13 +134,19 @@ docker compose -f compose.yaml -f compose.dev.yaml run --rm --entrypoint pytest 
 - **WordPress feeds:** older episodes are behind `?paged=N`; past the last page WordPress can
   return HTTP 404 with a valid empty RSS body, so feed parsing checks parsed content, not
   HTTP status. Pagination is skipped automatically for non-WordPress feeds.
-- **Auth:** GUI login is `PODCAST_RADIO_ADMIN_USER` and `PODCAST_RADIO_ADMIN_PASSWORD` in
-  `.env`, in plain text, read on every request/start (ADR 0011). Startup fails closed on a
+- **Auth:** the GUI login is only `PODCAST_RADIO_ADMIN_PASSWORD` in `.env`, in plain text, read
+  on every request/start; there is no username (ADR 0029). Startup fails closed on a
   default/empty/short (<12) password or default secret unless
-  `PODCAST_RADIO_ALLOW_INSECURE_DEFAULTS=true` (development/tests only). Sessions store the
-  username and a keyed fingerprint of the password; changing either in `.env` and restarting
-  signs everyone out. `setup.sh` asks for/changes them on install and fills `change-me`
-  secrets on update. The old SQLite `users` table was dropped by migration 0003.
+  `PODCAST_RADIO_ALLOW_INSECURE_DEFAULTS=true` (development/tests only). Sessions store a keyed
+  fingerprint of the password; changing it in `.env` and restarting signs everyone out.
+  `setup.sh` asks for it on install and fills `change-me` secrets on update.
+- **Sign-in form:** keep the markup of `login.html` (label with `for`, password with `id` as the
+  first input, no username field, not even a hidden one): AutoFill on iOS depends on it.
+- **Passkeys** (`app/passkeys.py`, ADR 0030) are additional; the password always works. The
+  domain comes from the `Origin` header, challenges live in memory (one worker). Adding one
+  needs the password again; failures count for the login limit. A session started with a
+  passkey stores its credential ID and ends when the passkey is deleted. The JSON routes raise
+  `PasskeyError` with a translated message. `/login/passkey*` is in `PUBLIC_PATHS`.
 - **CSRF:** every POST form includes `_csrf` from the session and routes call `verify_csrf`.
   Destructive delete asks for `confirmed=1` via `confirm.html` when missing.
 - **Templates escape by default and CSP forbids inline JS/style.** Put JS in
@@ -264,14 +270,15 @@ docker compose -f compose.yaml -f compose.dev.yaml run --rm --entrypoint pytest 
   settings), the update check, episode limit/storage/pruning/mix features, Telegram
   notifications (`test_notify.py`), preflight, migrations against the models, podcast
   search, activity icons (`test_activity.py`), system log/stats/settings charts and PWA
-  routes (`test_system.py`), limits and safeguards
+  routes (`test_system.py`), sign-in form and passkeys with a software authenticator
+  (`test_passkeys.py`), limits and safeguards
   (`test_hardening.py`: private addresses, size caps, retries, login limit, health check,
   stream limit, secure cookie) and i18n catalog sync.
 - Async generators are tested with `asyncio.run(...)`; no extra plugin.
 - Tests set `PODCAST_RADIO_*` env in `tests/conftest.py` before importing app modules and
   use a fresh temporary `data/` directory per test (engine/settings reset in fixtures).
-- Not tested automatically: real podcast feeds, real container build, `setup.sh` (test with
-  stubbed `docker`/`curl` when changing it).
+- Not tested automatically: passkeys and AutoFill on real devices, real podcast feeds, real
+  container build, `setup.sh` (test with stubbed `docker`/`curl` when changing it).
 
 ## Release
 
@@ -320,6 +327,7 @@ ADRs live in [`docs/adr/`](docs/adr/README.md), template `docs/adr/template.md`.
   | short name (slug) | Kurzname |
   | stream address | Stream-Adresse |
   | prebuffer | Vorlaufpuffer |
+  | passkey | Passkey |
 <!-- REUSE-IgnoreStart -->
 - Every new source file starts with
   `SPDX-FileCopyrightText: 2026 Michael Resch` and

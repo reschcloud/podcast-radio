@@ -219,6 +219,46 @@
     </form>
   </section>
 
+  <section class="card settings-section" id="passkeys" aria-labelledby="h-passkeys">
+    <h2 class="card-title" id="h-passkeys">{{ t("Passkeys") }}</h2>
+    <p class="hint">{{ t("Sign in with Face ID, a fingerprint, the device PIN or a password manager. The password always works too.") }}</p>
+    {% if passkeys %}
+      <ul class="passkey-list">
+        {% for item in passkeys %}
+          <li>
+            <span class="passkey-body">
+              <strong>{{ item.name }}</strong>
+              <span class="muted">{{ t("Domain: {domain}", domain=item.rp_id) }} · {{ t("Added: {when}", when=item.created_at|dt) }} · {{ t("Last used: {when}", when=item.last_used_at|ago) }}</span>
+            </span>
+            <form method="post" action="{{ root }}/admin/settings/passkeys/{{ item.id }}/delete" class="inline-form">
+              <input type="hidden" name="_csrf" value="{{ csrf }}">
+              <button type="submit" class="btn-ghost" aria-label="{{ t('Delete passkey') }}: {{ item.name }}">{{ mdi("delete") }} {{ t("Delete") }}</button>
+            </form>
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p class="muted">{{ t("No passkeys yet.") }}</p>
+    {% endif %}
+    <form method="post" class="form" id="passkey-form" data-url="{{ root }}/admin/settings/passkeys" hidden>
+      <input type="hidden" name="_csrf" value="{{ csrf }}">
+      <div class="runtime-grid">
+        <div class="field">
+          <label for="passkey_name">{{ t("Name of the passkey") }}</label>
+          <input id="passkey_name" name="name" type="text" maxlength="80" placeholder="{{ t('For example: iPhone') }}" autocomplete="off" required>
+        </div>
+        <div class="field">
+          <label for="passkey_password">{{ t("Confirm the password") }}</label>
+          <input id="passkey_password" name="password" type="password" autocomplete="current-password" required>
+        </div>
+      </div>
+      <div class="form-actions">
+        <button type="submit" class="btn">{{ t("Add passkey") }}</button>
+      </div>
+    </form>
+    <p class="field-error" id="passkey-message" role="alert" hidden></p>
+  </section>
+
   <section class="card settings-section" aria-labelledby="h-updates">
     <h2 class="card-title" id="h-updates">{{ t("Updates") }}</h2>
     <p>{{ t("Installed version: {version}", version=app_version) }}</p>

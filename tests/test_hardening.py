@@ -107,7 +107,7 @@ def _post_login(client, password: str):
     token = _csrf(client.get("/login").text)
     return client.post(
         "/login",
-        data={"_csrf": token, "username": "admin", "password": password, "next": "/"},
+        data={"_csrf": token, "password": password, "next": "/"},
         follow_redirects=False,
     )
 

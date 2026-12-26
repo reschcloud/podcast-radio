@@ -6,7 +6,7 @@ from __future__ import annotations
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from urllib.parse import urlsplit
 
-from fastapi import APIRouter, Depends, Form, Request
+from fastapi import APIRouter, Body, Depends, Form, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -18,6 +18,7 @@ from .. import (
     events,
     feeds,
     notify,
+    passkeys,
     podcastsearch,
     stats,
     updatecheck,
@@ -26,9 +27,11 @@ from ..config import get_settings
 from ..db import get_db
 from ..i18n import t
 from ..mix import sync_mix_station
-from ..models import Episode, Station, utcnow
+from ..models import Episode, Passkey, Station, utcnow
+from ..passkeys import PasskeyError
 from ..util import human_bytes, slugify, valid_slug
 from ..worker import worker
+from .auth import check_passkey_request, confirm_password, credential_of
 from .common import (
     download_progress_info,
     event_icon,
@@ -802,6 +805,7 @@ def settings_page(request: Request, db: Session = Depends(get_db)):
         telegram_chat_id=appsettings.get_setting(db, "telegram_chat_id", "") or "",
         allow_private_networks=appsettings.get_bool(db, "allow_private_networks", False),
         show_now_playing=appsettings.get_bool(db, "show_now_playing", False),
+        passkeys=db.scalars(select(Passkey).order_by(Passkey.id)).all(),
         human_bytes=human_bytes,
         system=_system_view(span, info),
         span=span,
@@ -1036,3 +1040,73 @@ def settings_check_update(request: Request, csrf_token: str = Form("", alias="_c
     else:
         flash(request, t("The latest version is installed."))
     return redirect_to(request, "/admin/settings")
+
+
+# ---------------------------------------------------------------- passkeys (ADR 0030)
+
+
+@router.post("/settings/passkeys/options")
+def settings_passkey_options(
+    request: Request, payload: dict = Body(), db: Session = Depends(get_db)
+):
+    """First step of a new passkey. An open session is not enough: it needs the password."""
+    client = check_passkey_request(request, payload)
+    confirm_password(client, payload.get("password"))
+    return passkeys.registration_options(db, request)
+
+
+@router.post("/settings/passkeys")
+def settings_passkey_add(request: Request, payload: dict = Body(), db: Session = Depends(get_db)):
+    check_passkey_request(request, payload)
+    name = str(payload.get("name") or "").strip()
+    if not 1 <= len(name) <= 80:
+        raise PasskeyError(t("Enter a name with 80 characters at most."))
+    row = passkeys.register(db, name, credential_of(payload))
+    events.record("passkey_added", "info", title=row.name)
+    flash(request, t("Passkey {name} added.", name=row.name))
+    return {"ok": True}
+
+
+@router.post("/settings/passkeys/{passkey_id}/delete")
+def settings_passkey_delete(
+    passkey_id: int,
+    request: Request,
+    confirmed: str = Form(""),
+    csrf_token: str = Form("", alias="_csrf"),
+    db: Session = Depends(get_db),
+):
+    verify_csrf(request, {"_csrf": csrf_token})
+    row = db.get(Passkey, passkey_id)
+    if row is None:
+        return render(
+            request,
+            "error.html",
+            title=t("Not found"),
+            message=t("The page or the item does not exist."),
+            status_code=404,
+        )
+    if not form_bool({"confirmed": confirmed}, "confirmed"):
+        return render(
+            request,
+            "confirm.html",
+            title=t("Delete passkey"),
+            message=t(
+                "Delete the passkey {name}? This signs out other devices that used it to sign in.",
+                name=row.name,
+            ),
+            button=t("Delete passkey"),
+            action=f"/admin/settings/passkeys/{row.id}/delete",
+            cancel="/admin/settings#passkeys",
+            danger=True,
+        )
+    name, credential_id = row.name, row.credential_id
+    db.delete(row)
+    db.commit()
+    # The operator stays signed in on this device, also if this passkey started the session.
+    if request.session.get("passkey") == credential_id:
+        del request.session["passkey"]
+    events.record("passkey_deleted", "info", title=name)
+    flash(
+        request, t("Passkey {name} deleted. Remove it from your password manager too.", name=name)
+    )
+    return redirect_to(request, "/admin/settings#passkeys")

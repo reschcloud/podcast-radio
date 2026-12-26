@@ -21,13 +21,13 @@ def _csrf(html: str) -> str:
     return match.group(1)
 
 
-def _login(client, username: str = "admin", password: str = "password12345"):
+def _login(client, password: str = "password12345"):
     page = client.get("/login")
     assert page.status_code == 200
     token = _csrf(page.text)
     response = client.post(
         "/login",
-        data={"_csrf": token, "username": username, "password": password, "next": "/admin"},
+        data={"_csrf": token, "password": password, "next": "/admin"},
         follow_redirects=False,
     )
     assert response.status_code == 303

@@ -8,17 +8,21 @@ import threading
 import time
 from collections import deque
 
-from fastapi import APIRouter, Form, Request
+from fastapi import APIRouter, Body, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse
+from sqlalchemy.orm import Session
 
-from .. import events
+from .. import events, passkeys
 from ..config import get_settings
+from ..db import get_db
 from ..i18n import t
+from ..passkeys import PasskeyError
 from ..security import password_fingerprint
 from .common import (
     ensure_csrf,
     redirect_to,
     render,
+    root_path,
     safe_next,
     verify_csrf,
 )
@@ -65,77 +69,130 @@ def _clear_failures(ip: str) -> None:
         _attempts.pop(ip, None)
 
 
-@router.get("/login", response_class=HTMLResponse, name="login")
-def login_page(request: Request, next: str | None = None):
-    if getattr(request.state, "user", None):
-        return redirect_to(request, safe_next(next))
+def client_ip(request: Request) -> str:
+    return request.client.host if request.client else "unknown"
+
+
+def password_ok(password: str) -> bool:
+    return hmac.compare_digest(
+        password.encode("utf-8"), get_settings().admin_password.encode("utf-8")
+    )
+
+
+def _login_page(request: Request, next: str, *, expired=False, error="", status_code=200):
     return render(
         request,
         "login.html",
         title=t("Sign in"),
         next=safe_next(next),
-        expired=request.query_params.get("expired") == "1",
-        username="",
-        error="",
+        expired=expired,
+        error=error,
+        status_code=status_code,
     )
+
+
+def _start_session(request: Request, passkey: str | None = None) -> None:
+    """Sign in. A session started with a passkey ends when that passkey is deleted."""
+    request.session.clear()
+    request.session["user"] = "admin"  # there is one operator (ADR 0029)
+    request.session["pwf"] = password_fingerprint(get_settings())
+    if passkey is not None:
+        request.session["passkey"] = passkey
+    ensure_csrf(request)
+    request.state.user = "admin"
+
+
+@router.get("/login", response_class=HTMLResponse, name="login")
+def login_page(request: Request, next: str | None = None):
+    if getattr(request.state, "user", None):
+        return redirect_to(request, safe_next(next))
+    return _login_page(request, next or "/", expired=request.query_params.get("expired") == "1")
 
 
 @router.post("/login")
 def login_submit(
     request: Request,
-    username: str = Form(""),
     password: str = Form(""),
     next: str = Form("/"),
     csrf_token: str = Form("", alias="_csrf"),
 ):
     verify_csrf(request, {"_csrf": csrf_token})
-    client = request.client.host if request.client else "unknown"
+    client = client_ip(request)
     if _rate_limited(client):
         events.record("login_locked", "warn", ip=client)
-        return render(
-            request,
-            "login.html",
-            title=t("Sign in"),
-            next=safe_next(next),
-            expired=False,
-            username=username,
-            error=t("Too many attempts. Wait a minute and try again."),
-            status_code=429,
-        )
-    settings = get_settings()
-    username_ok = hmac.compare_digest(
-        username.strip().encode("utf-8"), settings.admin_user.encode("utf-8")
-    )
-    password_ok = hmac.compare_digest(
-        password.encode("utf-8"), settings.admin_password.encode("utf-8")
-    )
-    if not (username_ok and password_ok):
+        error = t("Too many attempts. Wait a minute and try again.")
+        return _login_page(request, next, error=error, status_code=429)
+    if not password_ok(password):
         _record_failure(client)
         events.record("login_failed", "warn", ip=client)
-        return render(
-            request,
-            "login.html",
-            title=t("Sign in"),
-            next=safe_next(next),
-            expired=False,
-            username=username,
-            error=t("Wrong username or password."),
-            status_code=400,
-        )
+        return _login_page(request, next, error=t("Wrong password."), status_code=400)
     _clear_failures(client)
-    request.session.clear()
-    request.session["user"] = settings.admin_user
-    request.session["pwf"] = password_fingerprint(settings)
-    ensure_csrf(request)
-    request.state.user = settings.admin_user
+    _start_session(request)
     events.record("login_ok", "ok", ip=client)
     return redirect_to(request, safe_next(next))
+
+
+# ---------------------------------------------------------------- passkeys (ADR 0030)
+
+
+def check_passkey_request(request: Request, payload: dict) -> str:
+    """CSRF token and login limit of a JSON request; returns the client address."""
+    try:
+        verify_csrf(request, payload)
+    except HTTPException:
+        raise PasskeyError(
+            t("The form is out of date. Reload the page and try again."), 403
+        ) from None
+    client = client_ip(request)
+    if _rate_limited(client):
+        events.record("login_locked", "warn", ip=client)
+        raise PasskeyError(t("Too many attempts. Wait a minute and try again."), 429)
+    return client
+
+
+def credential_of(payload: dict) -> dict:
+    credential = payload.get("credential")
+    if not isinstance(credential, dict):
+        raise PasskeyError(t("The answer of the passkey is not valid."))
+    return credential
+
+
+def confirm_password(client: str, password: object) -> None:
+    """Ask for the password again; a wrong one counts for the login limit."""
+    if not password_ok(str(password or "")):
+        _record_failure(client)
+        events.record("login_failed", "warn", ip=client)
+        raise PasskeyError(t("Wrong password."), 403)
+
+
+@router.get("/login/passkey")
+def login_passkey_available(host: str = "", db: Session = Depends(get_db)):
+    return {"available": passkeys.available_for(db, host)}
+
+
+@router.post("/login/passkey/options")
+def login_passkey_options(request: Request, payload: dict = Body()):
+    check_passkey_request(request, payload)
+    return passkeys.login_options(request)
+
+
+@router.post("/login/passkey")
+def login_passkey(request: Request, payload: dict = Body(), db: Session = Depends(get_db)):
+    client = check_passkey_request(request, payload)
+    row = passkeys.authenticate(db, credential_of(payload))
+    if row is None:
+        _record_failure(client)
+        events.record("login_failed", "warn", ip=client)
+        raise PasskeyError(t("This passkey is not valid here. Sign in with the password."), 401)
+    _clear_failures(client)
+    _start_session(request, row.credential_id)
+    events.record("login_ok", "ok", ip=client, passkey=row.name)
+    return {"next": root_path(request) + safe_next(str(payload.get("next") or "/"))}
 
 
 @router.post("/logout")
 def logout(request: Request, csrf_token: str = Form("", alias="_csrf")):
     verify_csrf(request, {"_csrf": csrf_token})
-    client = request.client.host if request.client else "unknown"
     request.session.clear()
-    events.record("logout", "info", ip=client)
+    events.record("logout", "info", ip=client_ip(request))
     return redirect_to(request, "/")

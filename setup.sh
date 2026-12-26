@@ -97,10 +97,6 @@ ensure_valid_admin_password() {
 
 hook_configure_env() {       # install, after .env was created: ask for settings, more secrets
   env_set TZ "$(ask "Time zone (logs, dates) [$(host_timezone)]:" "$(host_timezone)")"
-  current_user=$(env_get "${PREFIX}_ADMIN_USER")
-  current_user="${current_user:-admin}"
-  env_set "${PREFIX}_ADMIN_USER" \
-    "$(ask "Username for the GUI [$current_user]:" "$current_user")"
   if [ -n "$TTY" ]; then
     if prompt_admin_password "Password for the GUI (at least 12 characters: letters, digits, . _ -; empty = keep generated one): "; then
       ADMIN_PASSWORD_CHOSEN=1
@@ -110,26 +106,22 @@ hook_configure_env() {       # install, after .env was created: ask for settings
     env_set "${PREFIX}_ADMIN_PASSWORD" "$(LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom | head -c 20)"
 }
 hook_validate_env() {        # install/update/rollback: repair .env before starting the app
-  user=$(env_get "${PREFIX}_ADMIN_USER")
-  [ -n "$user" ] || env_set "${PREFIX}_ADMIN_USER" "admin"
   ensure_valid_admin_password
 }
 hook_before_first_start() {  # install, right before the first start
   :
 }
 hook_after_install() {       # install, after the first healthy start: e.g. create the first admin
-  username=$(env_get "${PREFIX}_ADMIN_USER")
   if [ -n "$ADMIN_PASSWORD_CHOSEN" ]; then
-    info "Sign in as $username with the password you chose (${PREFIX}_ADMIN_PASSWORD in .env)."
+    info "Sign in with the password you chose (${PREFIX}_ADMIN_PASSWORD in .env)."
   else
-    printf '\n  Username: %s\n  Password for the GUI: %s\n\n' \
-      "$username" "$(env_get "${PREFIX}_ADMIN_PASSWORD")"
+    printf '\n  Password for the GUI: %s\n\n' "$(env_get "${PREFIX}_ADMIN_PASSWORD")"
   fi
-  info "To change it: edit ${PREFIX}_ADMIN_USER and ${PREFIX}_ADMIN_PASSWORD in .env, then: $COMPOSE up -d (this signs everyone out)"
+  info "To change it: edit ${PREFIX}_ADMIN_PASSWORD in .env, then: $COMPOSE up -d (this signs everyone out)"
 }
 hook_after_update() {        # update, after the app is healthy again
-  printf '\n  GUI login (plain text in .env):\n    Username: %s\n    Password: %s\n\n' \
-    "$(env_get "${PREFIX}_ADMIN_USER")" "$(env_get "${PREFIX}_ADMIN_PASSWORD")"
+  printf '\n  Password for the GUI (plain text in .env): %s\n\n' \
+    "$(env_get "${PREFIX}_ADMIN_PASSWORD")"
 }
 app_url() {                  # address shown to the user
   port=$(env_get "${PREFIX}_PORT"); port="${port:-$DEFAULT_PORT}"

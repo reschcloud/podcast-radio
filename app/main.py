@@ -12,6 +12,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
+from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.sessions import SessionMiddleware
 
@@ -20,6 +21,8 @@ from .config import get_settings
 from .db import SessionLocal, run_migrations
 from .i18n import t
 from .mix import sync_mix_station
+from .passkeys import PasskeyError
+from .passkeys import exists as passkey_exists
 from .security import password_fingerprint, session_secret
 from .seed import seed_example_stations
 from .web import admin, auth, player, pwa
@@ -32,6 +35,8 @@ BASE_DIR = Path(__file__).resolve().parent
 PUBLIC_PATHS = {
     "/",
     "/login",
+    "/login/passkey",
+    "/login/passkey/options",
     "/healthz",
     "/manifest.webmanifest",
     "/sw.js",
@@ -80,6 +85,19 @@ async def lifespan(app: FastAPI):
 
 def _is_public(path: str) -> bool:
     return path in PUBLIC_PATHS or path.startswith("/static/") or path.startswith("/stream/")
+
+
+async def _session_user(request: Request) -> str | None:
+    """The signed-in operator. A new password ends all sessions, a deleted passkey its own."""
+    user = request.session.get("user")
+    if not user:
+        return None
+    if request.session.get("pwf") == password_fingerprint(get_settings()):
+        passkey = request.session.get("passkey")
+        if passkey is None or await run_in_threadpool(passkey_exists, passkey):
+            return user
+    request.session.clear()
+    return None
 
 
 def _set_security_headers(response, request: Request, path: str) -> None:
@@ -156,16 +174,7 @@ def create_app() -> FastAPI:
             path = request.url.path
             if root and path.startswith(root):
                 path = path[len(root) :] or "/"
-            current = get_settings()
-            user = None
-            session_user = request.session.get("user")
-            if session_user:
-                if session_user == current.admin_user and request.session.get(
-                    "pwf"
-                ) == password_fingerprint(current):
-                    user = session_user
-                else:
-                    request.session.clear()
+            user = await _session_user(request)
             request.state.user = user
             if not _is_public(path) and user is None:
                 target = f"{root}/login" if root else "/login"
@@ -203,6 +212,10 @@ def create_app() -> FastAPI:
             message=detail or t("The request failed."),
             status_code=exc.status_code,
         )
+
+    @app.exception_handler(PasskeyError)
+    async def passkey_error(request: Request, exc: PasskeyError):
+        return JSONResponse({"error": exc.message}, status_code=exc.status_code)
 
     @app.exception_handler(Exception)
     async def unexpected_error(request: Request, exc: Exception):

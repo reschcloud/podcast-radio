@@ -674,6 +674,18 @@ input[aria-invalid="true"] { outline: 2px solid var(--err); }
   margin: 0 0 12px;
 }
 .settings-info { margin: 20px 0 0; }
+.passkey-list { list-style: none; margin: 14px 0; padding: 0; }
+.passkey-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+.passkey-list li:last-child { border-bottom: 0; }
+.passkey-body { min-width: 0; display: grid; gap: 2px; overflow-wrap: anywhere; }
+#passkeys .form { margin-top: 14px; }
 .settings-hint { margin-top: 12px; }
 .detail-info { margin-top: 18px; }
 .settings-section > .field { margin-top: 14px; }

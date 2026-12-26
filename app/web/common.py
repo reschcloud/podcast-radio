@@ -295,6 +295,8 @@ EVENT_ICONS = {
     "login_failed": "login",
     "login_locked": "login",
     "logout": "logout",
+    "passkey_added": "passkey",
+    "passkey_deleted": "delete",
     "station_added": "plus",
     "station_edited": "edit",
     "station_on": "radio",
@@ -330,6 +332,9 @@ def event_text(event: dict) -> tuple[str, str]:
     message = str(data.get("message") or "")
     if kind == "app_started":
         return t("Podcast Radio {version} started.", version=version), ""
+    if kind == "login_ok" and data.get("passkey"):
+        name = str(data["passkey"])
+        return t("Signed in from {ip} with the passkey {name}.", ip=ip, name=name), ""
     if kind == "login_ok":
         return t("Signed in from {ip}.", ip=ip), ""
     if kind == "login_failed":
@@ -338,6 +343,10 @@ def event_text(event: dict) -> tuple[str, str]:
         return t("Too many sign-in attempts from {ip}.", ip=ip), ""
     if kind == "logout":
         return t("Signed out from {ip}.", ip=ip), ""
+    if kind == "passkey_added":
+        return t("Added passkey {title}.", title=title), ""
+    if kind == "passkey_deleted":
+        return t("Deleted passkey {title}.", title=title), ""
     if kind == "station_added":
         return t("Added station {title}.", title=title), ""
     if kind == "station_edited":

@@ -95,6 +95,8 @@ und ihren Daten zurück.
   Temperatur sowie Diagramme der letzten 24 Stunden oder 30 Tage. Das **Systemprotokoll**
   listet die Ereignisse der letzten 30 Tage (Anmeldungen, Senderänderungen, Feed- und
   Downloadfehler, Speicherplatz, Updates und Hintergrundfehler).
+- **Einfache Anmeldung:** nur mit einem Passwort, auf Wunsch zusätzlich mit
+  [Passkeys](#passkeys).
 - **Keine Inhalte von Dritten im Browser**, Oberfläche auf Deutsch und Englisch, helles und
   dunkles Design.
 
@@ -117,7 +119,6 @@ in der Weboberfläche unter **Einstellungen** und wird in der Datenbank gespeich
 | `PODCAST_RADIO_PORT` | `8000` | Port |
 | `PODCAST_RADIO_UPDATE_CHECK` | `true` | täglich bei GitHub nach neuen Versionen suchen |
 | `PODCAST_RADIO_SECRET_KEY` | erzeugt | signiert das Sitzungs-Cookie |
-| `PODCAST_RADIO_ADMIN_USER` | `admin` | Benutzername der Oberfläche (Klartext in `.env`) |
 | `PODCAST_RADIO_ADMIN_PASSWORD` | erzeugt | Passwort der Oberfläche (Klartext in `.env`, mindestens 12 Zeichen) |
 | `PODCAST_RADIO_BITRATE` | `96k` | Anfangs-Bitrate für neue Installationen und Upgrades; danach in den Einstellungen |
 | `PODCAST_RADIO_CHANNELS` | `1` | Anfangs-Kanäle (`1` mono oder `2` stereo); danach in den Einstellungen |
@@ -128,8 +129,20 @@ in der Weboberfläche unter **Einstellungen** und wird in der Datenbank gespeich
 | `PODCAST_RADIO_MAX_STREAMS` | `50` | höchstens so viele Hörer gleichzeitig |
 | `TZ` | Zeitzone des Servers | Zeitzone für Logs und Datumsangaben |
 
-Benutzername und Passwort ändern: in `.env` bearbeiten, dann `docker compose up -d`. Das
-meldet alle Sitzungen ab.
+Passwort ändern: in `.env` bearbeiten, dann `docker compose up -d`. Das meldet alle Sitzungen
+ab. Einen Benutzernamen gibt es nicht.
+
+### Passkeys
+
+Unter **Einstellungen → Passkeys** lassen sich Passkeys hinzufügen, um sich ohne Passwort
+anzumelden (Face ID, Fingerabdruck, Geräte-PIN oder Passwortmanager). Das Passwort aus der
+`.env` funktioniert immer.
+
+- Passkeys brauchen HTTPS mit einem gültigen Zertifikat und einen Domainnamen (siehe
+  [Reverse Proxy und TLS](#reverse-proxy-und-tls)). Mit einer IP-Adresse funktionieren sie nicht.
+- Ein Passkey gilt nur für die Domain, unter der er hinzugefügt wurde.
+- Ein neues Passwort löscht keine Passkeys: Passkeys verlorener Geräte in den Einstellungen
+  löschen.
 
 ## Betrieb
 

@@ -16,7 +16,7 @@ rewritten; a changed decision gets a new ADR that supersedes the old one.
 | [0008](0008-episode-limit-storage-mix.md) | Episode limit, storage guard and Mix station (storage guard: see 0009 and 0014) | accepted |
 | [0009](0009-storage-percentage-example-stations.md) | Storage percentage threshold, player warning and example stations | accepted |
 | [0010](0010-podcast-search.md) | Podcast search via Apple Podcasts | accepted |
-| [0011](0011-admin-credentials-env.md) | GUI credentials in .env, plain text | accepted |
+| [0011](0011-admin-credentials-env.md) | GUI credentials in .env, plain text | superseded by 0029 |
 | [0012](0012-storage-reserve-default-500.md) | Storage reserve default back to 500 MB | superseded by 0014 |
 | [0013](0013-prune-oldest-on-low-storage.md) | Prune oldest episodes on low storage (global and per station; limit: see 0016) | accepted |
 | [0014](0014-runtime-settings-gui.md) | Runtime settings in the GUI (database), not .env (bitrate/channels: see 0023) | accepted |
@@ -34,3 +34,5 @@ rewritten; a changed decision gets a new ADR that supersedes the old one.
 | [0026](0026-system-log.md) | System log in Settings | accepted |
 | [0027](0027-system-load-charts.md) | System load bars and performance charts in Settings | accepted |
 | [0028](0028-pwa-and-artwork-icons.md) | Installable web app (PWA) and high-resolution artwork | accepted |
+| [0029](0029-password-only-login.md) | Sign-in with the password only | accepted |
+| [0030](0030-passkeys.md) | Passkeys in addition to the password | accepted |

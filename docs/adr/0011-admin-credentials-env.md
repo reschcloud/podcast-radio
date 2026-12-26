@@ -1,6 +1,6 @@
 # 0011 – GUI credentials in .env, plain text (like Webcam Manager)
 
-- Status: accepted
+- Status: superseded by 0029
 - Date: 2026-12-15
 
 ## Context

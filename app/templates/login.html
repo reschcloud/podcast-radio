@@ -9,19 +9,18 @@
       <div class="flash flash-error" role="alert">{{ error }}</div>
     {% endif %}
     <form method="post" action="{{ root }}/login" class="form">
-      <input type="hidden" name="_csrf" value="{{ csrf }}">
-      <input type="hidden" name="next" value="{{ next }}">
-      <div class="field">
-        <label for="username">{{ t("Username") }}</label>
-        <input id="username" name="username" type="text" value="{{ username }}" autocomplete="username" required autofocus>
-      </div>
+      {# password first and no username field, not even a hidden one: AutoFill (ADR 0029) #}
       <div class="field">
         <label for="password">{{ t("Password") }}</label>
-        <input id="password" name="password" type="password" autocomplete="current-password" required>
+        <input id="password" name="password" type="password" autocomplete="current-password" autofocus required>
       </div>
+      <input type="hidden" name="_csrf" value="{{ csrf }}">
+      <input type="hidden" name="next" value="{{ next }}">
       <div class="form-actions">
         <button type="submit" class="btn">{{ mdi("login") }} {{ t("Sign in") }}</button>
+        <button type="button" class="btn-ghost" id="passkey-login" data-url="{{ root }}/login/passkey" hidden>{{ mdi("passkey") }} {{ t("Sign in with a passkey") }}</button>
       </div>
+      <p class="field-error" id="passkey-message" role="alert" hidden></p>
     </form>
   </section>
 {% endblock %}

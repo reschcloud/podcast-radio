@@ -21,7 +21,6 @@ class Settings(BaseSettings):
 
     data_dir: Path = Path("/data")
     secret_key: str = "insecure-change-me"
-    admin_user: str = "admin"
     admin_password: str = "admin"
     listen_port: int = 8000
     tz: str = Field(
@@ -101,16 +100,6 @@ class Settings(BaseSettings):
         if not re.fullmatch(r"[A-Z]{2}", country):
             raise ValueError("PODCAST_RADIO_SEARCH_COUNTRY must be a two-letter country code")
         return country
-
-    @field_validator("admin_user")
-    @classmethod
-    def _valid_admin_user(cls, value: str) -> str:
-        value = value.strip()
-        if not value:
-            raise ValueError("PODCAST_RADIO_ADMIN_USER must not be empty")
-        if len(value) > 128 or any(ord(char) < 32 for char in value):
-            raise ValueError("PODCAST_RADIO_ADMIN_USER contains invalid characters")
-        return value
 
     @property
     def zone(self) -> ZoneInfo:
