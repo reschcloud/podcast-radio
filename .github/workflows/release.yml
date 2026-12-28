@@ -84,7 +84,7 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: softprops/action-gh-release@2a726e949f065e1636e2eec86a7436358080a028 # v3
+      - uses: softprops/action-gh-release@68548d16fef1848a358cdd0ebde4a2d4e623b261 # v3
         with:
           name: "Podcast Radio ${{ needs.verify.outputs.version }}"
           body_path: docs/release-notes/${{ github.ref_name }}.md
