@@ -101,7 +101,6 @@ def test_feed_failure_notifies(isolated, monkeypatch):
             low=True,
         ),
     )
-    monkeypatch.setattr(feeds, "prune_on_low_storage_enabled", lambda db=None: False)
     with SessionLocal() as db:
         db.add(
             Episode(

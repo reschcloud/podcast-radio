@@ -1,6 +1,6 @@
 # 0016 – Prune only when it can free enough storage
 
-- Status: accepted
+- Status: superseded by 0033
 - Date: 2026-12-15
 
 ## Context

@@ -17,7 +17,7 @@ from sqlalchemy import select
 from app import activity, appsettings, feeds, uploads
 from app.config import get_settings
 from app.db import SessionLocal
-from app.models import Episode, Station
+from app.models import Episode, Station, utcnow
 from tests.test_web import _csrf, _login
 
 UPLOAD_ID = "0123456789abcdef0123456789abcdef"
@@ -169,6 +169,7 @@ def test_own_files_are_never_deleted_automatically(isolated, monkeypatch):
         station = Station(slug="own", title="Own", feed_url="")
         db.add(station)
         db.flush()
+        station_id = station.id
         folder = get_settings().media_dir / str(station.id)
         folder.mkdir(parents=True)
         for n in range(3):
@@ -188,8 +189,8 @@ def test_own_files_are_never_deleted_automatically(isolated, monkeypatch):
     assert feeds.enforce_episode_limits(1) == 0
     low = feeds.StorageInfo(1000, 900, 100, 0, 10.0, 0, True)
     monkeypatch.setattr(feeds, "storage_info", lambda settings=None: low)
-    assert feeds.prune_shortfall() == (100, 0)
-    assert feeds.prune_oldest_for_space() == 0
+    assert feeds.downloads_blocked()
+    assert not feeds.make_room(0, station_id, utcnow())
     # Without its file an uploaded episode cannot come back by a download.
     (folder / "0.mp3").unlink()
     feeds.reconcile_media()

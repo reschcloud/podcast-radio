@@ -20,7 +20,6 @@
   "No episodes yet.": "Noch keine Folgen.",
   "Downloading the first episodes…": "Die ersten Folgen werden heruntergeladen…",
   "The browser blocked the start. Select the station again.": "Der Browser hat den Start blockiert. Den Sender erneut auswählen.",
-  "Now: {title}": "Jetzt: {title}",
   "{n} station(s) are ready but off.": "{n} Sender bereit, aber ausgeschaltet.",
   "Switch on stations": "Sender einschalten",
   "Add station": "Sender hinzufügen",
@@ -131,9 +130,6 @@
   "Podcast search is off.": "Die Podcast-Suche ist ausgeschaltet.",
   "Podcast search failed: {error}": "Podcast-Suche fehlgeschlagen: {error}",
   "Delete the oldest episodes of this station when storage is low": "Bei wenig Speicherplatz die ältesten Folgen dieses Senders löschen",
-  "Works only while this option is on in Settings.": "Wirkt nur, solange diese Option in den Einstellungen eingeschaltet ist.",
-  "When storage is low, delete the oldest episodes instead of pausing downloads": "Bei wenig Speicherplatz die ältesten Folgen löschen, statt Downloads anzuhalten",
-  "Each station has its own switch for this on its page. The app deletes nothing when this cannot free enough storage, for example when backups fill the disk.": "Jeder Sender hat dafür einen eigenen Schalter auf seiner Seite. Die App löscht nichts, wenn das nicht genug Speicherplatz frei macht, zum Beispiel wenn Backups die Festplatte füllen.",
   "Mono": "Mono",
   "Stereo": "Stereo",
   "Stream and storage": "Stream und Speicherplatz",
@@ -317,5 +313,14 @@
   "Delete episode": "Folge löschen",
   "Delete the episode {title} and its file?": "Die Folge {title} und ihre Datei löschen?",
   "The app cannot use the uploaded file {title} ({station}).": "Die App kann die hochgeladene Datei {title} nicht verwenden ({station}).",
-  "Deleted episode {title} ({station}).": "Folge {title} gelöscht ({station})."
+  "Deleted episode {title} ({station}).": "Folge {title} gelöscht ({station}).",
+  "Removed (storage)": "Entfernt (Speicherplatz)",
+  "Room for a new episode of {station}. Deleted from: {sources}.": "Platz für eine neue Folge von {station}. Gelöscht bei: {sources}.",
+  "Queued {n} removed episodes of {title} again.": "{n} entfernte Folgen von {title} wieder eingereiht.",
+  "On: old episodes of this station can also make room for new episodes of other stations. The 3 newest episodes always stay.": "Ein: Alte Folgen dieses Senders machen auch Platz für neue Folgen anderer Sender. Die 3 neuesten Folgen bleiben immer.",
+  "{ready}/{total} episodes downloaded": "{ready}/{total} Folgen heruntergeladen",
+  "{n} automatically deleted": "{n} automatisch gelöscht",
+  "Download removed episodes again": "Entfernte Folgen erneut herunterladen",
+  "Automatic deletion is on: old episodes make room when storage is low.": "Automatisches Löschen ist ein: Alte Folgen machen Platz, wenn der Speicherplatz knapp ist.",
+  "When storage is low: each station has a switch for automatic deletion on its page. The app deletes nothing when this cannot free enough storage, for example when backups fill the disk.": "Bei wenig Speicherplatz: Jeder Sender hat auf seiner Seite einen Schalter für das automatische Löschen. Die App löscht nichts, wenn das nicht genug Speicherplatz frei macht, zum Beispiel wenn Backups die Festplatte füllen."
 }

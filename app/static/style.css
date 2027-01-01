@@ -514,7 +514,21 @@ button:disabled, .btn:disabled {
   text-align: center;
 }
 .player-status { color: var(--warn-text); }
-.now-playing { overflow-wrap: anywhere; }
+/* Ticker with the current episode in the tile of the selected station. */
+.station-btn:has(.station-now:not([hidden])) { padding-block: 9px; }
+.station-now {
+  width: 100%;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 18px;
+  white-space: nowrap;
+  mask-image: linear-gradient(90deg, transparent, #000 24px, #000 calc(100% - 24px), transparent);
+}
+.station-now-track { display: inline-flex; }
+.station-now-item { flex: none; padding-right: 48px; }
+.station-now.is-static { mask-image: none; text-overflow: ellipsis; }
+.station-now.is-static .station-now-track, .station-now.is-static .station-now-item { display: inline; padding: 0; }
 
 /* ---------------------------------------------------------------- Lists & tables */
 
@@ -534,6 +548,7 @@ button:disabled, .btn:disabled {
 }
 .station-stats { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
 .station-refresh { overflow-wrap: anywhere; }
+.auto-delete { display: inline-flex; }
 .station-description {
   display: -webkit-box;
   -webkit-box-orient: vertical;

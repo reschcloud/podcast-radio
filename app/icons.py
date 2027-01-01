@@ -13,6 +13,7 @@ SYMBOLS = {
     "refresh": "refresh",
     "edit": "pencil",
     "delete": "delete",
+    "auto-delete": "delete-clock",
     "settings": "cog",
     "close": "close",
     "check": "check-circle",

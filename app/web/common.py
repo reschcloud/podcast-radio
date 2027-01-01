@@ -69,6 +69,7 @@ EPISODE_STATUS = {
     "downloading": ("Downloading", "accent"),
     "ready": ("Ready", "ok"),
     "failed": ("Failed", "error"),
+    "deleted": ("Removed (storage)", "muted"),
 }
 
 
@@ -132,7 +133,6 @@ def status_indicators() -> dict:
             )
             or 0
         )
-        prune_enabled = appsettings.get_bool(db, "prune_on_low_storage", True)
         pruned_recent = False
         pruned_count = 0
         pruned_at_raw = appsettings.get_setting(db, "storage_pruned_at") or ""
@@ -150,11 +150,7 @@ def status_indicators() -> dict:
                 pass
         format_outdated = feeds.format_status(db).outdated
     info = feeds.storage_info()
-    storage_blocked = False
-    if info.low:
-        # Blocked: pruning is off, or deleting all eligible episodes cannot free enough.
-        shortfall, eligible = feeds.prune_shortfall()
-        storage_blocked = not prune_enabled or eligible == 0 or eligible < shortfall
+    storage_blocked = feeds.downloads_blocked(info)
     notice = updatecheck.notice()
     download = activity.current_download()
     # While a download runs, the arrow icon shows the queue; the dot only shows waiting
@@ -313,6 +309,7 @@ EVENT_ICONS = {
     "station_off": "radio",
     "station_deleted": "delete",
     "station_retried": "refresh",
+    "station_restored": "refresh",
     "feed_error": "rss",
     "feed_ok": "rss",
     "download_failed": "download-active",
@@ -383,6 +380,10 @@ def event_text(event: dict) -> tuple[str, str]:
             ),
             "",
         )
+    if kind == "station_restored":
+        return t(
+            "Queued {n} removed episodes of {title} again.", title=title, n=data.get("n", 0)
+        ), ""
     if kind == "feed_error":
         return t("Feed refresh failed for {title}.", title=title), message
     if kind == "feed_ok":
@@ -431,7 +432,13 @@ def event_text(event: dict) -> tuple[str, str]:
             t("Deleted 1 old episode because storage is low.")
             if count == 1
             else t("Deleted {n} old episodes because storage is low.", n=count),
-            "",
+            t(
+                "Room for a new episode of {station}. Deleted from: {sources}.",
+                station=station,
+                sources=data["sources"],
+            )
+            if data.get("sources")
+            else "",
         )
     if kind == "storage_prune_insufficient":
         return (

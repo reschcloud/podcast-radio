@@ -38,12 +38,7 @@
         <input id="episode_limit" name="episode_limit" type="number" min="0" max="1000" step="1" value="{{ episode_limit }}" required aria-describedby="hint-limit" autocomplete="off">
         <p class="hint" id="hint-limit">{{ t("The app keeps only the newest episodes of each station (0 = no limit). When you save, it deletes older episodes immediately.") }}</p>
       </div>
-      <label class="switch">
-        <input type="checkbox" name="prune_on_low_storage" value="1" {% if prune_on_low_storage %}checked{% endif %}>
-        <span class="switch-track" aria-hidden="true"></span>
-        <span>{{ t("When storage is low, delete the oldest episodes instead of pausing downloads") }}</span>
-      </label>
-      <p class="hint">{{ t("Each station has its own switch for this on its page. The app deletes nothing when this cannot free enough storage, for example when backups fill the disk.") }}</p>
+      <p class="hint">{{ t("When storage is low: each station has a switch for automatic deletion on its page. The app deletes nothing when this cannot free enough storage, for example when backups fill the disk.") }}</p>
       <div class="form-actions">
         <button type="submit" class="btn">{{ t("Save") }}</button>
       </div>

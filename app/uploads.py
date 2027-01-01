@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 from . import feeds
 from .config import get_settings
 from .i18n import t
-from .models import Episode, Station
+from .models import Episode, Station, utcnow
 
 MAX_PART_BYTES = 2 * 1024 * 1024
 MAX_UPLOAD_BYTES = feeds.MAX_DOWNLOAD_BYTES
@@ -79,8 +79,9 @@ def store_part(
         return total, True
 
     settings = get_settings()
-    info = feeds.storage_info(settings)
-    if info.low or info.free_bytes - (total - offset) < feeds.reserve_bytes(info):
+    # At the start the whole file must fit, plus its MP3; old episodes can make room (ADR 0033).
+    needed = 2 * total if offset == 0 else total - offset
+    if not feeds.make_room(needed, station.id, utcnow()):
         raise UploadError(t("There is not enough storage for this file."), 507)
     part = settings.tmp_dir / f"{upload_id}.part"
     if offset == 0:

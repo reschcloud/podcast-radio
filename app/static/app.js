@@ -705,7 +705,7 @@
         formDirty = true;
       });
     });
-    var KEYS = ["ready", "pending", "downloading", "failed", "total", "refreshed"];
+    var KEYS = ["ready", "pending", "downloading", "failed", "total", "deleted", "refreshed"];
     var known = KEYS.map(function (key) {
       return counts.getAttribute("data-" + key) || "";
     }).join("/");
@@ -799,6 +799,7 @@
             asText(item.downloading),
             asText(item.failed),
             asText(item.total),
+            asText(item.deleted),
             asText(item.refreshed),
             item.enabled ? "1" : "0",
           ].join(":");
@@ -815,6 +816,7 @@
           downloading: row.getAttribute("data-downloading"),
           failed: row.getAttribute("data-failed"),
           total: row.getAttribute("data-total"),
+          deleted: row.getAttribute("data-deleted"),
           refreshed: row.getAttribute("data-refreshed"),
           enabled: row.getAttribute("data-enabled") === "1",
         };
@@ -845,6 +847,7 @@
               downloading: station.downloading,
               failed: station.failed,
               total: station.total,
+              deleted: station.deleted,
               refreshed: station.last_refresh_at || "",
               enabled: Boolean(station.enabled),
               progress: station.progress || null,
@@ -978,7 +981,8 @@
   // ------------------------------------------------------------ player
   var audio = document.getElementById("player");
   var statusElement = document.getElementById("player-status");
-  var nowElement = document.getElementById("now-playing");
+  var reducedMotion =
+    window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   var media = "mediaSession" in navigator ? navigator.mediaSession : null;
   var stationButtons = Array.prototype.slice.call(
     document.querySelectorAll(".station-btn")
@@ -1037,6 +1041,7 @@
   function markActive(button) {
     stationButtons.forEach(function (item) {
       var active = item === button;
+      if (!active) setTicker(item, "");
       item.classList.toggle("active", active);
       var wrap = item.closest(".station-wrap");
       if (wrap) {
@@ -1077,11 +1082,47 @@
     return list;
   }
 
-  function showNowPlaying(station, episode) {
-    if (nowElement) {
-      nowElement.hidden = !episode;
-      nowElement.textContent = episode ? tr("Now: {title}", { title: episode }) : "";
+  // Ticker in the tile of the current station: the title runs from right to left without a gap.
+  function setTicker(button, text) {
+    var box = button && button.querySelector("[data-now]");
+    if (!box || box.getAttribute("data-now") === text) return;
+    box.setAttribute("data-now", text);
+    box.hidden = !text;
+    var track = box.firstElementChild;
+    if (track.getAnimations) {
+      track.getAnimations().forEach(function (animation) {
+        animation.cancel();
+      });
     }
+    track.textContent = "";
+    if (!text) return;
+    var add = function (copy) {
+      var item = document.createElement("span");
+      item.className = "station-now-item";
+      item.textContent = text;
+      if (copy) item.setAttribute("aria-hidden", "true");
+      track.appendChild(item);
+      return item;
+    };
+    var first = add(false);
+    if (reducedMotion || !track.animate) {
+      box.classList.add("is-static");
+      return;
+    }
+    // A short title takes the whole tile, so the next copy enters when the first one leaves.
+    var tile = box.clientWidth;
+    var width = Math.max(tile, first.getBoundingClientRect().width);
+    if (!width) return;
+    first.style.minWidth = width + "px";
+    add(true);
+    track.animate(
+      [{ transform: "translateX(0)" }, { transform: "translateX(-" + width + "px)" }],
+      { duration: (width / 35) * 1000, iterations: Infinity }
+    );
+  }
+
+  function showNowPlaying(station, episode) {
+    setTicker(currentStation, episode);
     if (media && window.MediaMetadata) {
       media.metadata = new window.MediaMetadata({
         title: episode || station,
@@ -1132,7 +1173,6 @@
     glowState = null;
     markActive(null);
     currentStation = null;
-    if (nowElement) nowElement.hidden = true;
     setStatus("");
     setPlaybackState("paused");
   }

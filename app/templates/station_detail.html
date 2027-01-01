@@ -89,12 +89,13 @@
         <span class="switch-track" aria-hidden="true"></span>
         <span>{{ t("Station is on") }}</span>
       </label>
-      {% if prune_enabled and not station.own_files %}
+      {% if not station.own_files %}
         <label class="switch">
           <input type="checkbox" name="prune_on_low_storage" value="1" {% if form.prune_on_low_storage %}checked{% endif %}>
           <span class="switch-track" aria-hidden="true"></span>
           <span>{{ t("Delete the oldest episodes of this station when storage is low") }}</span>
         </label>
+        <p class="hint">{{ t("On: old episodes of this station can also make room for new episodes of other stations. The 3 newest episodes always stay.") }}</p>
       {% endif %}
       <div class="form-actions">
         <button type="submit" class="btn">{{ t("Save") }}</button>
@@ -105,10 +106,10 @@
       <dt>{{ t("Stream URL") }}</dt><dd><code>{{ root }}/stream/{{ station.slug }}.mp3</code></dd>
       <dt>{{ t("Episodes") }}</dt>
       <dd id="episode-counts" data-status-url="{{ root }}/admin/stations/{{ station.id }}/status"
-          data-ready="{{ station.ready }}" data-pending="{{ station.pending }}" data-failed="{{ station.failed }}" data-total="{{ station.total }}"
+          data-ready="{{ station.ready }}" data-pending="{{ station.pending }}" data-failed="{{ station.failed }}" data-total="{{ station.total }}" data-deleted="{{ station.deleted }}"
           data-downloading="{{ station.counts.get('downloading', 0) }}"
           data-refreshed="{{ station.last_refresh_at.isoformat() if station.last_refresh_at else '' }}">
-        {{ t("{ready} ready", ready=station.ready) }} · {{ t("{pending} pending", pending=station.pending) }} · {{ t("{failed} failed", failed=station.failed) }}
+        {{ t("{ready}/{total} episodes downloaded", ready=station.ready, total=station.total) }} · {{ t("{pending} pending", pending=station.pending) }} · {{ t("{failed} failed", failed=station.failed) }} · {{ t("{n} automatically deleted", n=station.deleted) }}
         <div class="download-progress" id="download-progress" role="status" aria-live="polite"
              {% if not download_progress %}hidden{% endif %}>
           <progress max="100" data-progress-bar
@@ -135,6 +136,13 @@
         <form method="post" action="{{ root }}/admin/stations/{{ station.id }}/retry" class="inline-form">
           <input type="hidden" name="_csrf" value="{{ csrf }}">
           <button type="submit" class="btn-ghost">{{ mdi("refresh") }} {{ t("Retry failed downloads") }}</button>
+        </form>
+      {% endif %}
+      {% if station.counts.get("deleted", 0) > 0 %}
+        <form method="post" action="{{ root }}/admin/stations/{{ station.id }}/retry" class="inline-form">
+          <input type="hidden" name="_csrf" value="{{ csrf }}">
+          <input type="hidden" name="what" value="deleted">
+          <button type="submit" class="btn-ghost">{{ mdi("refresh") }} {{ t("Download removed episodes again") }}</button>
         </form>
       {% endif %}
       <form method="post" action="{{ root }}/admin/stations/{{ station.id }}/delete" class="inline-form">

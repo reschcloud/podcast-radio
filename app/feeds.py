@@ -17,8 +17,10 @@ import shutil
 import socket
 import subprocess
 import tempfile
+import threading
 import time
 import uuid
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -27,7 +29,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 import feedparser
 import httpx
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from . import __version__, activity, appsettings, events, notify
@@ -79,6 +81,10 @@ def seconds_since_activity() -> float:
 
 
 MIN_FREE_PERCENT = 20.0
+# Low storage never takes the newest episodes of a station, so each one can still play.
+MIN_KEPT_EPISODES = 3
+# Wait before the next try when an episode did not fit.
+STORAGE_RETRY_MINUTES = 15
 
 # Episodes that the operator uploaded (ADR 0032) have the source "upload:<id>". The original
 # waits as <id>.upload in the media folder of the station until it is converted.
@@ -145,11 +151,14 @@ def storage_low(settings: Settings | None = None) -> bool:
 
 
 _storage_low_logged = False
+_insufficient_logged = False
 
 
 def log_storage_state(info: StorageInfo, settings: Settings) -> None:
     """Log low storage once when it starts and once when it ends, not on every tick."""
-    global _storage_low_logged
+    global _storage_low_logged, _insufficient_logged
+    if not info.low:
+        _insufficient_logged = False
     if info.low and not _storage_low_logged:
         log.warning(
             "storage low in %s (%d MB and %.1f%% free; reserve %d MB and %g%%); downloads paused",
@@ -205,6 +214,7 @@ def enforce_station_limit(db: Session, station_id: int, limit: int) -> list[Path
     for episode in removed:
         if episode.filename:
             paths.append(settings.media_dir / str(station_id) / episode.filename)
+            episode.station.auto_deleted += 1
         db.delete(episode)
     return paths
 
@@ -771,8 +781,12 @@ def _fetch_source(
     *,
     client: httpx.Client | None,
     download_limit_kbps: int,
+    room_for: Callable[[int], bool],
 ) -> None:
-    """Download the original audio file to ``src`` within the limits of ADR 0017."""
+    """Download the original audio file to ``src`` within the limits of ADR 0017.
+
+    ``room_for(bytes)`` is asked before the first byte, so nothing is downloaded in vain.
+    """
     owns_client = client is None
     if client is None:
         client = http_client()
@@ -782,6 +796,9 @@ def _fetch_source(
             length = response.headers.get("content-length", "")
             if length.isdigit() and int(length) > MAX_DOWNLOAD_BYTES:
                 raise RuntimeError("audio file is larger than 2 GB")
+            # The original and the converted file exist at the same time for a moment.
+            if length.isdigit() and not room_for(2 * int(length)):
+                raise StorageLowError("not enough storage for this episode")
             deadline = time.monotonic() + DOWNLOAD_DEADLINE_SECONDS
             if download_limit_kbps > 0 and length.isdigit():
                 # A throttled large file needs longer: twice the planned time.
@@ -834,6 +851,7 @@ def download_episode(episode_id: int, *, client: httpx.Client | None = None) -> 
         url = episode.source_url
         station_id = episode.station_id
         episode_title = episode.title
+        episode_age = _episode_age(episode)
         episode_date = (
             f"{episode.published_at:%Y-%m-%d}" if episode.published_at is not None else ""
         )
@@ -863,7 +881,12 @@ def download_episode(episode_id: int, *, client: httpx.Client | None = None) -> 
                 raise RuntimeError(UPLOAD_MISSING)
         else:
             _fetch_source(
-                url, src, settings, client=client, download_limit_kbps=download_limit_kbps
+                url,
+                src,
+                settings,
+                client=client,
+                download_limit_kbps=download_limit_kbps,
+                room_for=lambda size: make_room(size, station_id, episode_age),
             )
             activity.download_phase("transcode")
         _transcode(
@@ -914,12 +937,21 @@ def download_episode(episode_id: int, *, client: httpx.Client | None = None) -> 
         low_space = isinstance(exc, StorageLowError)
         retry_at = None
         final_failed = False
+        superseded = False
         with SessionLocal() as db:
             episode = db.get(Episode, episode_id)
             if episode is not None:
                 episode.error = str(exc)[:1000]
                 if low_space:
-                    episode.status = "pending"
+                    superseded = _superseded(db, episode)
+                    if superseded:
+                        # Newer episodes use the storage: do not try this one again.
+                        _mark_deleted(episode)
+                    else:
+                        episode.status = "pending"
+                        episode.next_attempt_at = utcnow() + timedelta(
+                            minutes=STORAGE_RETRY_MINUTES
+                        )
                 elif _is_transient(exc):
                     episode.attempts = (episode.attempts or 0) + 1
                     wait = _retry_delay(episode.attempts)
@@ -938,6 +970,8 @@ def download_episode(episode_id: int, *, client: httpx.Client | None = None) -> 
                 keep_source = False
         if retry_at is not None:
             log.info("episode %s: next try at %s", episode_id, retry_at.isoformat())
+            return False
+        if superseded:
             return False
         if low_space:
             info = storage_info(settings)
@@ -1025,7 +1059,7 @@ def queue_outdated_for_reencode(db: Session | None = None) -> int:
     return queued
 
 
-def _requeue_download(episode: Episode, message: str) -> None:
+def requeue_download(episode: Episode, message: str) -> None:
     """Download an episode without a usable file again; an uploaded one can only fail."""
     upload = is_upload(episode.source_url)
     episode.reencode = False
@@ -1055,7 +1089,7 @@ def reencode_episode(episode_id: int) -> bool:
         filename = episode.filename or f"{episode_id:06d}.mp3"
         source = settings.media_dir / str(episode.station_id) / filename
         if not source.is_file() or source.stat().st_size == 0:
-            _requeue_download(episode, "media file was missing; downloading again")
+            requeue_download(episode, "media file was missing; downloading again")
             db.commit()
             return False
         audio_format = appsettings.audio_format(db)
@@ -1086,7 +1120,7 @@ def reencode_episode(episode_id: int) -> bool:
         duration = _probe_duration(dst_tmp, settings, audio_format)
         with SessionLocal() as db:
             episode = db.get(Episode, episode_id)
-            if episode is None or db.get(Station, station_id) is None:
+            if episode is None or episode.status != "ready" or db.get(Station, station_id) is None:
                 return False
             final_dir.mkdir(parents=True, exist_ok=True)
             os.replace(dst_tmp, final_path)
@@ -1119,7 +1153,7 @@ def reencode_episode(episode_id: int) -> bool:
                     # The file in the old format still plays and is the only copy.
                     episode.reencode = False
                 else:
-                    _requeue_download(episode, "converting failed; downloading again")
+                    requeue_download(episode, "converting failed; downloading again")
                 db.commit()
         events.record(
             "reencode_failed",
@@ -1160,107 +1194,180 @@ def disk_free_mb(settings: Settings | None = None) -> int:
     return storage_info(settings).free_mb
 
 
-def prune_on_low_storage_enabled(db: Session | None = None) -> bool:
-    if db is not None:
-        return appsettings.get_bool(db, "prune_on_low_storage", True)
-    with SessionLocal() as own:
-        return appsettings.get_bool(own, "prune_on_low_storage", True)
+def _episode_age(episode: Episode) -> datetime:
+    value = episode.published_at or episode.created_at
+    return value.replace(tzinfo=UTC) if value.tzinfo is None else value
 
 
-def prune_shortfall(settings: Settings | None = None) -> tuple[int, int]:
-    """Return (bytes missing until storage is OK, bytes that pruning can free)."""
-    from sqlalchemy import func
+def _plan_room(
+    db: Session, shortfall: int, station_id: int | None, newer_than: datetime | None
+) -> tuple[list[Episode], int]:
+    """Choose the episodes to delete for ``shortfall`` bytes. Returns (episodes, bytes).
 
-    settings = settings or get_settings()
-    info = storage_info(settings)
-    if not info.low:
-        return 0, 0
-    shortfall = max(0, reserve_bytes(info) - info.free_bytes)
-    with SessionLocal() as db:
-        eligible = db.scalar(
-            select(func.coalesce(func.sum(Episode.size_bytes), 0))
-            .join(Station, Station.id == Episode.station_id)
-            .where(
-                Episode.status == "ready",
-                Episode.filename.is_not(None),
-                Station.is_mix.is_(False),
-                Station.feed_url != "",
-                Station.prune_on_low_storage.is_(True),
-            )
-        )
-    return shortfall, int(eligible or 0)
-
-
-def prune_oldest_for_space(settings: Settings | None = None) -> int:
-    """Delete the oldest ready episodes of eligible stations until storage is OK again.
-
-    Only runs when the global prune option is on and only stations with
-    ``prune_on_low_storage`` enabled are considered. Returns the number of episodes deleted.
+    Rules of ADR 0033: only feed stations with the switch on give episodes; a station keeps
+    its newest ``MIN_KEPT_EPISODES``; only older episodes make room for a newer one. The
+    station that needs the room gives first, then always the one that uses the most storage.
     """
-    settings = settings or get_settings()
-    removed = 0
-    shortfall, eligible = prune_shortfall(settings)
-    if shortfall > 0 and eligible < shortfall:
-        # Something else uses the space (backups, other files): deleting episodes would
-        # empty the library without making storage OK again (ADR 0016).
-        log.warning(
-            "storage low: deleting all eligible episodes would free %d MB of %d MB needed; "
-            "no episodes deleted",
-            eligible // 1048576,
-            shortfall // 1048576,
+    groups: dict[int, list[Episode]] = {}
+    for episode in db.scalars(
+        select(Episode)
+        .join(Station, Station.id == Episode.station_id)
+        .where(
+            Episode.status == "ready",
+            Episode.filename.is_not(None),
+            Station.is_mix.is_(False),
+            Station.feed_url != "",
+            Station.prune_on_low_storage.is_(True),
         )
-        notify.notify_disruption(
-            "storage_prune_insufficient",
-            "Storage low, and deleting old episodes cannot free enough space. "
-            "Downloads are paused. Free space on the disk (for example old backups).",
-        )
-        events.record("storage_prune_insufficient", "warn")
-        return 0
-    while removed < 1000 and storage_low(settings):
+    ):
+        groups.setdefault(episode.station_id, []).append(episode)
+    used: dict[int, int] = {}
+    for key, episodes in groups.items():
+        used[key] = sum(episode.size_bytes or 0 for episode in episodes)
+        episodes.sort(key=lambda episode: (_episode_age(episode), episode.id))
+        groups[key] = [
+            episode
+            for episode in episodes[:-MIN_KEPT_EPISODES]
+            if newer_than is None or _episode_age(episode) < newer_than
+        ]
+    chosen: list[Episode] = []
+    freed = 0
+    while freed < shortfall:
+        givers = [key for key, episodes in groups.items() if episodes]
+        if not givers:
+            break
+        key = max(givers, key=lambda key: (key == station_id, used[key], -key))
+        episode = groups[key].pop(0)
+        size = episode.size_bytes or 0
+        used[key] -= size
+        freed += size
+        chosen.append(episode)
+    return chosen, freed
+
+
+def downloads_blocked(info: StorageInfo | None = None) -> bool:
+    """True when storage is low and deleting old episodes cannot make enough room."""
+    info = info or storage_info()
+    if not info.low:
+        return False
+    shortfall = reserve_bytes(info) - info.free_bytes
+    with SessionLocal() as db:
+        episode = db.scalar(_pending_query())
+        age = _episode_age(episode) if episode is not None else None
+        station_id = episode.station_id if episode is not None else None
+        return _plan_room(db, shortfall, station_id, age)[1] < shortfall
+
+
+_room_lock = threading.Lock()
+
+
+def make_room(needed: int, station_id: int, newer_than: datetime) -> bool:
+    """Make sure that ``needed`` bytes fit above the reserve; delete old episodes if allowed.
+
+    Deletes nothing when that cannot free enough (ADR 0016). The rows stay with the status
+    "deleted": the feed still lists the episodes, and a refresh must not download them again.
+    """
+    settings = get_settings()
+    with _room_lock:
+        info = storage_info(settings)
+        shortfall = reserve_bytes(info) + needed - info.free_bytes
+        if shortfall <= 0:
+            return True
+        paths: list[Path] = []
+        sources: Counter[str] = Counter()
         with SessionLocal() as db:
-            if not prune_on_low_storage_enabled(db):
-                break
-            episode = db.scalar(
-                select(Episode)
-                .join(Station, Station.id == Episode.station_id)
-                .where(
-                    Episode.status == "ready",
-                    Episode.filename.is_not(None),
-                    Station.is_mix.is_(False),
-                    Station.feed_url != "",
-                    Station.prune_on_low_storage.is_(True),
-                )
-                .order_by(Episode.published_at.asc().nulls_first(), Episode.id.asc())
-                .limit(1)
-            )
-            if episode is None:
-                break
-            episode_id = episode.id
-            title = episode.title
-            station_id = episode.station_id
-            filename = episode.filename
-            path = settings.media_dir / str(station_id) / str(filename)
-            db.delete(episode)
-            db.commit()
-        path.unlink(missing_ok=True)
-        removed += 1
-        log.info(
-            "storage low: pruned oldest episode %s (%s) of station %s",
-            episode_id,
-            title,
-            station_id,
-        )
-    if removed:
-        with SessionLocal() as db:
+            episodes, freed = _plan_room(db, shortfall, station_id, newer_than)
+            if freed < shortfall:
+                if info.low and episodes:
+                    _report_insufficient(freed, shortfall)
+                return False
+            station = db.get(Station, station_id)
+            title = station.title if station is not None else ""
+            for episode in episodes:
+                path = episode_path(episode, settings)
+                if path is not None:
+                    paths.append(path)
+                sources[episode.station.title] += 1
+                episode.station.auto_deleted += 1
+                _mark_deleted(episode)
             appsettings.set_setting(db, "storage_pruned_at", utcnow().isoformat())
-            appsettings.set_setting(db, "storage_pruned_count", str(removed))
+            appsettings.set_setting(db, "storage_pruned_count", str(len(episodes)))
             db.commit()
-        notify.notify_disruption(
-            "storage_pruned",
-            f"Low storage, removed {removed} oldest episode(s) to free space.",
+        for path in paths:
+            path.unlink(missing_ok=True)
+    listing = ", ".join(f"{name} ({count})" for name, count in sources.items())
+    log.info("storage: deleted %d old episode(s) for %s: %s", len(episodes), title, listing)
+    notify.notify_disruption(
+        "storage_pruned",
+        f"Low storage, deleted {len(episodes)} old episode(s) for a new episode of {title}: "
+        f"{listing}.",
+    )
+    events.record("storage_pruned", "info", n=len(episodes), station=title, sources=listing)
+    return True
+
+
+def _mark_deleted(episode: Episode) -> None:
+    episode.status = "deleted"
+    episode.filename = None
+    episode.size_bytes = None
+    episode.reencode = False
+    episode.error = ""
+    episode.attempts = 0
+    episode.next_attempt_at = None
+
+
+def _report_insufficient(freed: int, shortfall: int) -> None:
+    """Something else uses the space (backups, other files): tell the operator once."""
+    global _insufficient_logged
+    notify.notify_disruption(
+        "storage_prune_insufficient",
+        "Storage low, and deleting old episodes cannot free enough space. "
+        "Downloads are paused. Free space on the disk (for example old backups).",
+    )
+    if _insufficient_logged:
+        return
+    _insufficient_logged = True
+    log.warning(
+        "storage low: deleting all eligible episodes would free %d MB of %d MB needed; "
+        "no episodes deleted",
+        freed // 1048576,
+        shortfall // 1048576,
+    )
+    events.record("storage_prune_insufficient", "warn")
+
+
+def _superseded(db: Session, episode: Episode) -> bool:
+    """True when a station that gives up old episodes already has enough newer ones."""
+    if is_upload(episode.source_url) or not episode.station.prune_on_low_storage:
+        return False
+    age = _episode_age(episode)
+    newer = sum(
+        1
+        for other in episode.station.episodes
+        if other.status == "ready" and _episode_age(other) > age
+    )
+    return newer >= MIN_KEPT_EPISODES
+
+
+def _pending_query():
+    """The next episode to download: uploaded files first, then the newest."""
+    return (
+        select(Episode)
+        .join(Station, Station.id == Episode.station_id)
+        .where(
+            Episode.status == "pending",
+            Station.enabled.is_(True),
+            Station.is_mix.is_(False),
+            (Episode.next_attempt_at.is_(None)) | (Episode.next_attempt_at <= utcnow()),
         )
-        events.record("storage_pruned", "info", n=removed)
-    return removed
+        .order_by(
+            # Uploaded files need no download: convert them first.
+            Episode.source_url.startswith(UPLOAD_PREFIX).desc(),
+            func.coalesce(Episode.published_at, Episode.created_at).desc(),
+            Episode.id.desc(),
+        )
+        .limit(1)
+    )
 
 
 def process_pending(settings: Settings | None = None, limit: int = 3) -> int:
@@ -1269,34 +1376,14 @@ def process_pending(settings: Settings | None = None, limit: int = 3) -> int:
     processed = 0
     while processed < limit:
         with SessionLocal() as db:
-            episode_id = db.scalar(
-                select(Episode.id)
-                .join(Station, Station.id == Episode.station_id)
-                .where(
-                    Episode.status == "pending",
-                    Station.enabled.is_(True),
-                    Station.is_mix.is_(False),
-                    (Episode.next_attempt_at.is_(None)) | (Episode.next_attempt_at <= utcnow()),
-                )
-                .order_by(
-                    # Uploaded files need no download: convert them first.
-                    Episode.source_url.startswith(UPLOAD_PREFIX).desc(),
-                    Episode.published_at.asc().nulls_last(),
-                    Episode.id,
-                )
-                .limit(1)
-            )
-        if episode_id is None:
-            break
+            episode = db.scalar(_pending_query())
+            if episode is None:
+                break
+            episode_id, station_id = episode.id, episode.station_id
+            age = _episode_age(episode)
         info = storage_info(settings)
         if info.low:
-            if prune_on_low_storage_enabled():
-                removed = prune_oldest_for_space(settings)
-                if removed:
-                    log.info(
-                        "storage low: pruned %d oldest episode(s) to make room for downloads",
-                        removed,
-                    )
+            if make_room(0, station_id, age):
                 info = storage_info(settings)
             log_storage_state(info, settings)
             if info.low:
@@ -1353,7 +1440,7 @@ def reconcile_media(settings: Settings | None = None) -> tuple[int, int]:
         for episode in db.scalars(select(Episode).where(Episode.filename.is_not(None))):
             path = episode_path(episode, settings)
             if episode.status == "ready" and (path is None or not path.is_file()):
-                _requeue_download(episode, "media file was missing; downloading again")
+                requeue_download(episode, "media file was missing; downloading again")
                 requeued += 1
                 continue
             known.add((str(episode.station_id), episode.filename or ""))

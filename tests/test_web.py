@@ -456,34 +456,6 @@ def test_stream_settings_route(client):
         assert appsettings.get_int(db, "prebuffer_seconds", 0) == 45
 
 
-def test_prune_global_setting_controls_station_option(client):
-    _login(client)
-    settings_page = client.get("/admin/settings")
-    token = _csrf(settings_page.text)
-    disabled = client.post(
-        "/admin/settings/episode-limit",
-        data={"_csrf": token, "episode_limit": "20"},
-        follow_redirects=False,
-    )
-    assert disabled.status_code == 303
-    new_page = client.get("/admin/stations/new")
-    assert 'name="prune_on_low_storage"' not in new_page.text
-
-    settings_page = client.get("/admin/settings")
-    token = _csrf(settings_page.text)
-    enabled = client.post(
-        "/admin/settings/episode-limit",
-        data={
-            "_csrf": token,
-            "episode_limit": "20",
-            "prune_on_low_storage": "1",
-        },
-        follow_redirects=False,
-    )
-    assert enabled.status_code == 303
-    assert 'name="prune_on_low_storage"' in client.get("/admin/stations/new").text
-
-
 def test_changing_admin_password_in_env_invalidates_session(client, monkeypatch):
     from app.config import get_settings
 

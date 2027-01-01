@@ -62,7 +62,8 @@ und ihren Daten zurück.
 - **Player fürs Handy:** Sender antippen zum Hören, nochmals antippen zum Beenden. Ein
   Leuchten zeigt Puffern und Wiedergabe; Text erscheint nur bei Problemen. Der
   Sperrbildschirm und das Auto zeigen die laufende Folge und ein hochauflösendes Icon
-  (Media Session); im Player selbst ist die Folge in den Einstellungen einschaltbar.
+  (Media Session); im Player selbst läuft der Titel der Folge als Laufschrift in der Kachel, wenn das in den
+  Einstellungen eingeschaltet ist.
 - **Als App installierbar (PWA):** Über HTTPS (oder auf `localhost`) lässt sich die App
   in Chrome und Edge als App installieren; iOS fügt sie über „Zum Home-Bildschirm“ hinzu.
   Sie hat ein eigenes Icon, einen Startbildschirm und zeigt offline eine Hinweisseite.
@@ -76,9 +77,9 @@ und ihren Daten zurück.
   vorhandene Folgen noch ein altes Format haben; ein Knopf wandelt sie in der App um (fehlt
   eine Datei, lädt die App das Original neu herunter).
 - **Speicherplatz im Blick:** Downloads halten an, bevor weniger als die Speicherreserve
-  (Standard 500 MB) oder weniger als 20 % frei sind. Bei wenig Speicherplatz löscht die App
-  die ältesten Folgen (global und pro Sender abschaltbar) – aber nur, wenn das genug Platz
-  frei macht. Vorübergehende Download-Fehler wiederholt die App automatisch.
+  (Standard 500 MB) oder weniger als 20 % frei sind. Jeder Sender hat einen Schalter für das
+  [automatische Löschen](#automatisches-löschen). Vorübergehende Download-Fehler wiederholt die
+  App automatisch.
 - **Archivtaugliche Dateien:** Die MP3-Dateien haben ID3-Tags (siehe [Archiv](#archiv)).
 - **Telegram-Benachrichtigungen:** Bei Feed- und Download-Fehlern, wenig Speicherplatz und
   gelöschten Folgen sendet die App eine Nachricht. Bot-Token und Chat-ID in den
@@ -114,7 +115,7 @@ und ihren Daten zurück.
 Start- und Sicherheitseinstellungen stehen in `.env`; [`.env.example`](.env.example)
 erklärt jede. Nach einer Änderung: `docker compose up -d`. Alles andere (Audioformat,
 Vorlaufpuffer, Feed-Aktualisierung, Download-Begrenzung, Speicherreserve, Anzahl der Folgen,
-Löschen bei wenig Speicherplatz, Feeds aus dem lokalen Netz, Telegram, Design, Sprache) steht
+Feeds aus dem lokalen Netz, Telegram, Design, Sprache) steht
 in der Weboberfläche unter **Einstellungen** und wird in der Datenbank gespeichert.
 
 | Variable | Standard | Bedeutung |
@@ -292,6 +293,23 @@ Vorher sichert das Skript den aktuellen Stand. Alles, was seit dem Update geänd
 verloren. Die Folgen in `data/media/` bleiben liegen; Folgen, die seit dem Update dazukamen,
 löscht die App beim nächsten Start, fehlende lädt sie erneut herunter.
 
+### Automatisches Löschen
+
+Der Schalter „Bei wenig Speicherplatz die ältesten Folgen dieses Senders löschen“ gibt die alten
+Folgen eines Senders frei. In der Senderliste zeigt ein Icon neben dem Namen, dass er ein ist. Passt
+eine neue Folge nicht mehr auf die Festplatte, gilt:
+
+1. Hat ihr Sender den Schalter ein, löscht die App zuerst dessen älteste Folgen.
+2. Reicht das nicht oder ist der Schalter aus, geben die anderen Sender mit eingeschaltetem
+   Schalter ihre ältesten Folgen ab; der Sender mit dem größten Speicherverbrauch beginnt.
+3. Immer bleiben: die 3 neuesten Folgen jedes Senders, alle Folgen von Sendern mit
+   ausgeschaltetem Schalter, hochgeladene Dateien und Folgen, die neuer sind als die neue Folge.
+4. Würde das Löschen nicht genug Platz schaffen, löscht die App nichts. Der Download wartet.
+
+Die App lädt gelöschte Folgen nicht von selbst wieder herunter. Auf der Senderseite geht das mit
+**Entfernte Folgen erneut herunterladen**. Die Senderliste zeigt je Sender, wie viele Folgen
+heruntergeladen und wie viele automatisch gelöscht sind (auch durch die Anzahl der Folgen).
+
 ### Umwandlung
 
 Die App wandelt jede Folge **beim Herunterladen** um, nie beim Abspielen. Die Originaldatei
@@ -334,8 +352,8 @@ docker compose logs --tail 100 app
   senken (Mono lassen), die vorhandenen Folgen umwandeln, oder den Vorlaufpuffer in den
   Einstellungen auf 60 Sekunden erhöhen.
 - **Downloads angehalten:** Weniger als die Speicherreserve oder weniger als 20 % sind frei.
-  Prüfen, ob „Bei wenig Speicherplatz die ältesten Folgen löschen“ in den Einstellungen und
-  beim Sender eingeschaltet ist. Sonst die Anzahl der Folgen senken oder Speicherplatz frei
+  Prüfen, ob das [automatische Löschen](#automatisches-löschen) bei den Sendern eingeschaltet
+  ist. Sonst die Anzahl der Folgen senken oder Speicherplatz frei
   machen, zum Beispiel alte Backups in `backups/` löschen. Wartende Folgen laden danach
   automatisch.
 - **Passwort vergessen:** `PODCAST_RADIO_ADMIN_PASSWORD` in `.env` ändern und

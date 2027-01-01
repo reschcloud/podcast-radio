@@ -38,7 +38,10 @@ class Station(Base):
     image_url: Mapped[str] = mapped_column(Text, default="", nullable=False)
     enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     is_mix: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    # Episodes of this station may be deleted to make room for newer ones (ADR 0033).
     prune_on_low_storage: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    # Downloaded episodes that the app deleted so far (episode limit and low storage).
+    auto_deleted: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     last_refresh_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_error: Mapped[str] = mapped_column(Text, default="", nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

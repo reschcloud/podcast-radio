@@ -1,6 +1,6 @@
 # 0013 – Prune oldest episodes on low storage (global and per station)
 
-- Status: accepted
+- Status: superseded by 0033
 - Date: 2026-12-15
 
 ## Context

@@ -158,6 +158,9 @@ docker compose -f compose.yaml -f compose.dev.yaml run --rm --entrypoint pytest 
   `PasskeyError` with a translated message. `/login/passkey*` is in `PUBLIC_PATHS`.
 - **CSRF:** every POST form includes `_csrf` from the session and routes call `verify_csrf`.
   Destructive delete asks for `confirmed=1` via `confirm.html` when missing.
+- **Ticker in the player:** with `show_now_playing` on, the tile of the selected station shows the
+  episode title as a ticker (`setTicker` in `app.js`, static with reduced motion). Its 12 px text
+  is the one exception from the single text size.
 - **Templates escape by default and CSP forbids inline JS/style.** Put JS in
   `app/static/app.js`/`theme.js`; design tokens live in `app/static/style.css` (one text size,
   one accent, flat surfaces, status colors only for state per DESIGN.md).
@@ -166,7 +169,7 @@ docker compose -f compose.yaml -f compose.dev.yaml run --rm --entrypoint pytest 
   database commit.
 - **Runtime settings live in the database (`settings` table), editable in the GUI;**
   `prebuffer_seconds`, `refresh_minutes`, `download_limit_kbps` (0 = unlimited; the GUI
-  edits it in Mbit/s), `min_free_mb`, `episode_limit`, `prune_on_low_storage`,
+  edits it in Mbit/s), `min_free_mb`, `episode_limit`,
   `allow_private_networks`, `telegram_bot_token`, `telegram_chat_id`, `bitrate`,
   `channels`. On first start `seed_defaults` copies the current `.env`/config values into
   the DB (old `.env` values keep working as initial defaults); afterwards the DB value is
@@ -178,14 +181,14 @@ docker compose -f compose.yaml -f compose.dev.yaml run --rm --entrypoint pytest 
   ffmpeg when the reserve is crossed. A `StorageLowError` returns the episode to `pending`
   (not `failed`) so it can resume automatically. The player shows a warning banner when
   storage is low (>80 % used). `tests/test_features.py` covers MB and percentage cases.
-- **Low-storage pruning:** global setting `prune_on_low_storage` (default true) plus per-station
-  column `stations.prune_on_low_storage` (default true, migration 0004, editable in the
-  station form only while the global option is on). When storage is low and a pending episode
-  exists, `feeds.prune_oldest_for_space` deletes the oldest ready episodes of eligible stations
-  (by `published_at` then id) until storage is OK again; if disabled or nothing eligible is
-  left, downloads stay pending. It deletes nothing when all eligible episodes together are
-  smaller than the shortfall (`feeds.prune_shortfall`, ADR 0016). This is separate from the
-  episode-limit pruning. Low storage is logged once when it starts and once when it ends
+- **Automatic deletion** (ADR 0033): only the switch per station
+  (`stations.prune_on_low_storage`), no global one. `feeds.make_room(bytes, station_id, age)` is
+  the only place that deletes for storage: own episodes first, then the station with the switch
+  on that uses the most storage; never the 3 newest of a station, newer episodes or uploads; all
+  or nothing. Deleted episodes keep their row with the status `deleted` (never delete the row:
+  the feed refresh would download it again). `stations.auto_deleted` counts for the list.
+  Downloads run newest first. `feeds.downloads_blocked()` drives the red dot and the warnings in
+  the admin pages. Low storage is logged once when it starts and once when it ends
   (`feeds.log_storage_state`).
 - **Third-party hosts are untrusted** (ADR 0017): create HTTP clients for feeds and audio
   with `feeds.http_client()` (address check on every hop, max 5 redirects) and read
@@ -225,8 +228,8 @@ docker compose -f compose.yaml -f compose.dev.yaml run --rm --entrypoint pytest 
 - **Status dots in the top bar** (`app/web/common.py:status_indicators`, ADR 0015, 0021):
   only for a signed-in operator, link to the station list; orange if downloads wait while
   none runs, an update is available or episodes were pruned in the last 24 hours; red
-  if storage is low and downloads are blocked (global prune off, no eligible episode, or
-  pruning cannot free enough). The tooltip lists the active reasons.
+  if storage is low and deleting old episodes cannot free enough. The tooltip lists the
+  active reasons.
 - **Activity icons** (`app/activity.py`, ADR 0022, 0025): arrow down only while bytes
   download (`feeds.download_episode` reports start, progress, conversion, end; the tooltip
   shows the running episode with progress, incoming Mbit/s and pending downloads),
@@ -278,7 +281,7 @@ docker compose -f compose.yaml -f compose.dev.yaml run --rm --entrypoint pytest 
   station refresh deduplication, download/transcode with a generated tone (skipped if ffmpeg
   is missing), live timeline advance/trim/extension, async stream start and end, web routes
   (login, CSRF, station CRUD and on/off, feed URL test endpoint, confirmation page,
-  settings), the update check, episode limit/storage/pruning/mix features, Telegram
+  settings), the update check, episode limit/storage/mix features, automatic deletion (`test_room.py`), Telegram
   notifications (`test_notify.py`), preflight, migrations against the models, podcast
   search, activity icons (`test_activity.py`), system log/stats/settings charts and PWA
   routes (`test_system.py`), sign-in form and passkeys with a software authenticator

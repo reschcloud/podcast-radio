@@ -89,7 +89,9 @@ def _station_dict(station: Station) -> dict:
         "last_refresh_at": station.last_refresh_at,
         "last_error": station.last_error,
         "counts": counts,
-        "total": len(episodes),
+        "total": len(episodes) - counts.get("deleted", 0),
+        "deleted": station.auto_deleted,
+        "auto_delete": station.prune_on_low_storage and not station.own_files,
         "ready": counts.get("ready", 0),
         "pending": counts.get("pending", 0) + counts.get("downloading", 0),
         "failed": counts.get("failed", 0),
@@ -113,7 +115,7 @@ def _station_setup(station: Station, counts: dict[str, int], progress: dict | No
         return None
     ready = counts.get("ready", 0)
     pending = counts.get("pending", 0) + counts.get("downloading", 0)
-    total = sum(counts.values())
+    total = sum(counts.values()) - counts.get("deleted", 0)
     created = as_utc(station.created_at)
     is_new = created is not None and utcnow() - created < SETUP_SHOWN_FOR
     if ready and not (is_new and pending):
@@ -158,7 +160,7 @@ def _station_setup(station: Station, counts: dict[str, int], progress: dict | No
             download = ("active", progress["description"])
         elif not pending:
             download = ("error", t("{failed} failed", failed=counts.get("failed", 0)))
-        elif feeds.storage_low():
+        elif feeds.downloads_blocked():
             download = ("error", t("Low storage. New downloads are paused."))
         elif busy:
             download = ("active", t("Waiting until the running download is complete."))
@@ -274,7 +276,6 @@ def _station_detail_render(
         episodes=episodes,
         form=form,
         errors=errors or {},
-        prune_enabled=appsettings.get_bool(db, "prune_on_low_storage", True),
         download_progress=_download_progress(station),
         status_code=status_code,
     )
@@ -285,13 +286,12 @@ def station_list(request: Request, db: Session = Depends(get_db)):
     stations = db.scalars(
         select(Station).where(Station.is_mix.is_(False)).order_by(Station.title)
     ).all()
-    info = feeds.storage_info()
     return render(
         request,
         "admin_stations.html",
         title=t("Stations"),
         stations=[_station_dict(station) for station in stations],
-        disk_low=info.low,
+        disk_low=feeds.downloads_blocked(),
     )
 
 
@@ -310,7 +310,6 @@ def station_new(request: Request, db: Session = Depends(get_db)):
         },
         errors={},
         own_files=request.query_params.get("source") == "files",
-        prune_enabled=appsettings.get_bool(db, "prune_on_low_storage", True),
     )
 
 
@@ -329,10 +328,9 @@ def station_create(
     verify_csrf(request, {"_csrf": csrf_token})
     own_files = source == "files"
     is_enabled = form_bool({"enabled": enabled}, "enabled")
-    prune_enabled = appsettings.get_bool(db, "prune_on_low_storage", True)
     prune_value = (
         form_bool({"prune_on_low_storage": prune_on_low_storage}, "prune_on_low_storage")
-        if prune_enabled and not own_files
+        if not own_files
         else True
     )
     errors, title, feed_url, slug = _validate_station_form(
@@ -353,7 +351,6 @@ def station_create(
             form=form,
             errors=errors,
             own_files=own_files,
-            prune_enabled=prune_enabled,
             status_code=400,
         )
     station = Station(
@@ -512,8 +509,7 @@ def station_edit(
             message=t("The page or the item does not exist."),
             status_code=404,
         )
-    prune_enabled = appsettings.get_bool(db, "prune_on_low_storage", True)
-    if prune_enabled and not station.own_files:
+    if not station.own_files:
         prune_value = form_bool(
             {"prune_on_low_storage": prune_on_low_storage}, "prune_on_low_storage"
         )
@@ -579,6 +575,7 @@ def stations_status(db: Session = Depends(get_db)):
                 "downloading": data["counts"].get("downloading", 0),
                 "failed": data["failed"],
                 "total": data["total"],
+                "deleted": data["deleted"],
                 "last_refresh_at": station.last_refresh_at.isoformat()
                 if station.last_refresh_at
                 else None,
@@ -644,6 +641,7 @@ def station_status(station_id: int, db: Session = Depends(get_db)):
             "downloading": data["counts"].get("downloading", 0),
             "failed": data["failed"],
             "total": data["total"],
+            "deleted": data["deleted"],
             "last_refresh_at": station.last_refresh_at.isoformat()
             if station.last_refresh_at
             else None,
@@ -773,6 +771,7 @@ def station_refresh(
 def station_retry(
     station_id: int,
     request: Request,
+    what: str = Form("failed"),
     csrf_token: str = Form("", alias="_csrf"),
     db: Session = Depends(get_db),
 ):
@@ -786,18 +785,20 @@ def station_retry(
             message=t("The page or the item does not exist."),
             status_code=404,
         )
-    failed = db.scalars(
-        select(Episode).where(Episode.station_id == station_id, Episode.status == "failed")
+    status = "deleted" if what == "deleted" else "failed"
+    episodes = db.scalars(
+        select(Episode).where(Episode.station_id == station_id, Episode.status == status)
     ).all()
-    for episode in failed:
+    for episode in episodes:
         episode.status = "pending"
         episode.error = ""
         episode.attempts = 0
         episode.next_attempt_at = None
     db.commit()
     worker.wake()
-    events.record("station_retried", "info", title=station.title, n=len(failed))
-    flash(request, t("The app downloads {n} episode(s) again.", n=len(failed)))
+    kind = "station_restored" if status == "deleted" else "station_retried"
+    events.record(kind, "info", title=station.title, n=len(episodes))
+    flash(request, t("The app downloads {n} episode(s) again.", n=len(episodes)))
     return redirect_to(request, f"/admin/stations/{station_id}")
 
 
@@ -993,9 +994,8 @@ def settings_page(request: Request, db: Session = Depends(get_db)):
         update_checked_at=updatecheck.checked_at(),
         disk_total=info.total_bytes,
         disk_used=info.used_bytes,
-        disk_low=info.low,
+        disk_low=feeds.downloads_blocked(info),
         episode_limit=appsettings.get_int(db, "episode_limit", 20),
-        prune_on_low_storage=appsettings.get_bool(db, "prune_on_low_storage", True),
         bitrate_kbps=format_info.audio_format.bitrate_kbps,
         channels=format_info.audio_format.channels,
         format_outdated=format_info.outdated,
@@ -1036,7 +1036,6 @@ def settings_update_check(
 def settings_episode_limit(
     request: Request,
     episode_limit: str = Form(""),
-    prune_on_low_storage: str = Form(""),
     csrf_token: str = Form("", alias="_csrf"),
     db: Session = Depends(get_db),
 ):
@@ -1049,11 +1048,6 @@ def settings_episode_limit(
         flash(request, t("The episode limit must be a number between 0 and 1000."), "error")
         return redirect_to(request, "/admin/settings")
     appsettings.set_setting(db, "episode_limit", str(limit))
-    appsettings.set_bool(
-        db,
-        "prune_on_low_storage",
-        form_bool({"prune_on_low_storage": prune_on_low_storage}, "prune_on_low_storage"),
-    )
     db.commit()
     removed = feeds.enforce_episode_limits(limit)
     worker.wake()

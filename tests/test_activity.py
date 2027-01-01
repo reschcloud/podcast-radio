@@ -240,14 +240,14 @@ def test_player_is_minimal_and_now_playing_is_a_setting(client):
         db.commit()
     page = client.get("/")
     assert "station-btn" in page.text
-    assert 'id="now-playing"' not in page.text  # default off
+    assert "data-now hidden" not in page.text  # default off
     assert 'id="stop-button"' not in page.text
     assert "station-note" not in page.text
 
     with SessionLocal() as db:
         appsettings.set_bool(db, "show_now_playing", True)
         db.commit()
-    assert 'id="now-playing"' in client.get("/").text
+    assert "data-now hidden" in client.get("/").text
 
 
 def test_station_list_shows_status_badges(client):
@@ -273,7 +273,7 @@ def test_station_list_shows_status_badges(client):
         db.commit()
     _login(client)
     page = client.get("/admin").text
-    assert "1 ready" in page
+    assert "1/4 episodes downloaded" in page
     assert "2 pending" in page
     assert "1 failed" in page
 

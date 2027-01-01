@@ -31,7 +31,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
-from . import appsettings
+from . import appsettings, feeds
 from .config import Settings, get_settings
 from .db import SessionLocal
 from .models import Episode, Station, StationState, utcnow
@@ -281,14 +281,7 @@ def _episode_info(episode_id: int) -> tuple[Path, float, int] | None:
             # The file was removed outside the app: download the episode again instead
             # of offering it to every stream.
             log.warning("media file missing, episode %s is downloaded again: %s", episode_id, path)
-            episode.status = "pending"
-            episode.filename = None
-            episode.size_bytes = None
-            episode.duration_seconds = None
-            episode.bitrate_kbps = None
-            episode.channels = None
-            episode.reencode = False
-            episode.error = "media file was missing; downloading again"
+            feeds.requeue_download(episode, "media file was missing; downloading again")
             db.commit()
             return None
         duration = _episode_duration(db, episode_id, settings)

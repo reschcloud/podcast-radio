@@ -16,7 +16,6 @@ DEFAULTS: dict[str, str] = {
     "update_checked_at": "",
     "episode_limit": "20",
     "example_stations_seeded": "false",
-    "prune_on_low_storage": "true",
     "prebuffer_seconds": "30",
     "refresh_minutes": "60",
     "download_limit_kbps": "0",
