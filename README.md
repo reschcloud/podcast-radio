@@ -88,9 +88,8 @@ und ihren Daten zurück.
   - Pfeil nach unten: ein Download läuft (Tooltip: laufende Folge mit Fortschritt,
     eingehender Traffic in Mbit/s und wartende Downloads).
   - Kopfhörer: Streams laufen (Tooltip: Anzahl je Sender).
-  - Tacho: immer sichtbar mit CPU-Last, Arbeitsspeicher, belegtem Speicherplatz, Temperatur
-    (wenn lesbar) und
-    laufender Umwandlung.
+  - Tacho: immer sichtbar mit CPU, Arbeitsspeicher und Speicherplatz in Prozent, Temperatur
+    (wenn lesbar) und laufender Umwandlung.
   - Punkt: wartende Downloads, neue Versionen und Folgen in einem alten Audioformat
     (orange) oder blockierte Downloads (rot).
 
@@ -296,8 +295,8 @@ löscht die App beim nächsten Start, fehlende lädt sie erneut herunter.
 ### Automatisches Löschen
 
 Der Schalter „Bei wenig Speicherplatz die ältesten Folgen dieses Senders löschen“ gibt die alten
-Folgen eines Senders frei. In der Senderliste zeigt ein Icon neben dem Namen, dass er ein ist. Passt
-eine neue Folge nicht mehr auf die Festplatte, gilt:
+Folgen eines Senders frei. In der Senderliste zeigt dann ein blaues Icon mit der Anzahl
+der automatisch gelöschten Folgen, dass er ein ist. Passt eine neue Folge nicht mehr auf die Festplatte, gilt:
 
 1. Hat ihr Sender den Schalter ein, löscht die App zuerst dessen älteste Folgen.
 2. Reicht das nicht oder ist der Schalter aus, geben die anderen Sender mit eingeschaltetem
@@ -307,8 +306,9 @@ eine neue Folge nicht mehr auf die Festplatte, gilt:
 4. Würde das Löschen nicht genug Platz schaffen, löscht die App nichts. Der Download wartet.
 
 Die App lädt gelöschte Folgen nicht von selbst wieder herunter. Auf der Senderseite geht das mit
-**Entfernte Folgen erneut herunterladen**. Die Senderliste zeigt je Sender, wie viele Folgen
-heruntergeladen und wie viele automatisch gelöscht sind (auch durch die Anzahl der Folgen).
+**Entfernte Folgen erneut herunterladen**. Die Senderliste zeigt je Sender, wie viele
+seiner Folgen heruntergeladen sind; gelöschte Folgen zählen zur Gesamtzahl. Die Anzahl der
+automatisch gelöschten Folgen enthält auch die, die wegen der Anzahl der Folgen entfernt wurden.
 
 ### Fehlende Folgen beim Hören laden
 

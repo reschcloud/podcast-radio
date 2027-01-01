@@ -89,7 +89,8 @@ def _station_dict(station: Station) -> dict:
         "last_refresh_at": station.last_refresh_at,
         "last_error": station.last_error,
         "counts": counts,
-        "total": len(episodes) - counts.get("deleted", 0),
+        # Deleted episodes count: "279/291" shows that not all episodes are stored.
+        "total": len(episodes),
         "deleted": station.auto_deleted,
         "auto_delete": station.prune_on_low_storage and not station.own_files,
         "ready": counts.get("ready", 0),
@@ -97,7 +98,6 @@ def _station_dict(station: Station) -> dict:
         "failed": counts.get("failed", 0),
         "progress": progress,
         "own_files": station.own_files,
-        "feed_host": (urlsplit(station.feed_url).hostname or "").removeprefix("www."),
         "duration": sum(episode.duration_seconds or 0 for episode in ready),
         "size": sum(episode.size_bytes or 0 for episode in ready),
         "latest": max(dates, default=None),

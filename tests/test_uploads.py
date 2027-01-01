@@ -236,7 +236,7 @@ def test_setup_status_of_a_new_station(client):
     assert steps["list"] == ("done", "1 episodes")
     assert steps["download"][0] == "active" and steps["play"][0] == "waiting"
     listing = client.get("/admin").text
-    assert "About it" in listing and "example.org" in listing
+    assert "About it" in listing and "example.org" not in listing
     assert "Download the episodes: Starts in a few seconds." in listing
 
 
@@ -255,7 +255,7 @@ def test_storage_shows_used_space(client):
     _login(client)
     assert "400.0 GB of 1000.0 GB" in client.get("/admin/settings").text
     tooltip = client.get("/admin/activity").json()["activity"]["load"]["tooltip"]
-    assert "Storage in use: 400.0 GB of 1000.0 GB (40 %)" in tooltip
+    assert "Storage: 40 %" in tooltip
 
 
 @needs_ffmpeg

@@ -266,26 +266,17 @@ def _activity_indicators(download: dict | None, waiting: int, storage: StorageIn
     if load.busy:
         parts.append(t("High system load."))
     if load.cpu_percent is not None:
-        parts.append(t("CPU load: {n} %", n=load.cpu_percent))
+        parts.append(t("CPU: {n} %", n=load.cpu_percent))
     if load.memory_percent is not None:
-        parts.append(t("Memory in use: {n} %", n=load.memory_percent))
+        parts.append(t("Memory: {n} %", n=load.memory_percent))
     if storage.total_bytes > 0:
-        parts.append(
-            t(
-                "Storage in use: {used} of {total} ({n} %)",
-                used=human_bytes(storage.used_bytes),
-                total=human_bytes(storage.total_bytes),
-                n=round(storage.used_bytes * 100 / storage.total_bytes),
-            )
-        )
+        parts.append(t("Storage: {n} %", n=round(storage.used_bytes * 100 / storage.total_bytes)))
     if load.temperature_c is not None:
         parts.append(t("Temperature: {n} °C", n=format(load.temperature_c, "g")))
     if transcoding == 1:
         parts.append(t("1 episode is being converted to MP3"))
     elif transcoding > 1:
         parts.append(t("{n} episodes are being converted to MP3", n=transcoding))
-    else:
-        parts.append(t("No episodes are being converted"))
     result["load"] = {
         "active": True,
         "busy": load.busy,

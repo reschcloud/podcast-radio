@@ -198,7 +198,7 @@ def test_deleted_episodes_stay_deleted_after_a_refresh(disk, client):
 
     _login(client)
     page = client.get("/admin").text
-    assert "3/3 episodes downloaded" in page and "1 automatically deleted" in page
+    assert "3/4 episodes downloaded" in page and "1 automatically deleted" in page
     assert "Automatic deletion is on" in page
     detail = client.get(f"/admin/stations/{x}").text
     assert "Download removed episodes again" in detail

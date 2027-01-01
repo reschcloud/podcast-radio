@@ -188,7 +188,8 @@ docker compose -f compose.yaml -f compose.dev.yaml run --rm --entrypoint pytest 
   the only place that deletes for storage: own episodes first, then the station with the switch
   on that uses the most storage; never the 3 newest of a station, newer episodes or uploads; all
   or nothing. Deleted episodes keep their row with the status `deleted` (never delete the row:
-  the feed refresh would download it again). `stations.auto_deleted` counts for the list.
+  the feed refresh would download it again). `stations.auto_deleted` counts for the list
+  (blue icon, only with the switch on). "ready/total" includes `deleted` rows in the total.
   Downloads run newest first. `feeds.downloads_blocked()` drives the red dot and the warnings in
   the admin pages. Low storage is logged once when it starts and once when it ends
   (`feeds.log_storage_state`).
@@ -242,8 +243,8 @@ docker compose -f compose.yaml -f compose.dev.yaml run --rm --entrypoint pytest 
   download (`feeds.download_episode` reports start, progress, conversion, end; the tooltip
   shows the running episode with progress, incoming Mbit/s and pending downloads),
   headphones for running streams (counted per station in `player._counted`), and a
-  speedometer that is always visible with CPU, memory, used storage, temperature when readable and
-  transcoding state; CPU or memory at 90 % or more marks it busy. In-process state only;
+  speedometer that is always visible with CPU, memory and storage in percent, temperature when
+  readable and a line only while a conversion runs; CPU or memory at 90 % or more marks it busy. In-process state only;
   `GET /admin/activity` feeds the adaptive poll in `app.js` (2 s during downloads or
   conversions, 5 s for streams, 10 s otherwise). Station list and detail refresh
   automatically via `/admin/stations/status` and `/admin/stations/{id}/status`; both

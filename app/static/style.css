@@ -40,6 +40,7 @@
   --ok-text: #4cd964;
   --warn-text: #ffb454;
   --err-text: #ff8a8a;
+  --info-text: #6cb2ff;
 }
 
 :root[data-theme="light"] {
@@ -57,6 +58,7 @@
   --ok-text: #1f7a3a;
   --warn-text: #9a5b00;
   --err-text: #c62828;
+  --info-text: #0a66c2;
 }
 
 * { box-sizing: border-box; }
@@ -171,7 +173,6 @@ main:focus { outline: none; }
   position: relative;
 }
 .status-dots {
-  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -190,7 +191,6 @@ main:focus { outline: none; }
 }
 .activity { display: inline-flex; align-items: center; gap: 2px; }
 .top-indicator {
-  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -208,6 +208,7 @@ main:focus { outline: none; }
 .status-dot { display: block; width: 9px; height: 9px; border-radius: 50%; }
 .status-dot.orange { background: var(--warn); }
 .status-dot.red { background: var(--err); }
+/* Positioned in .topbar-right, not at the icon: so the tooltip stays on a phone screen. */
 .status-dots::after,
 .top-indicator::after {
   content: attr(data-tooltip);
@@ -216,7 +217,8 @@ main:focus { outline: none; }
   right: 0;
   z-index: 60;
   width: max-content;
-  max-width: 340px;
+  max-width: min(340px, calc(100vw - 28px));
+  overflow-wrap: anywhere;
   padding: 8px 10px;
   border-radius: var(--radius-ctl);
   background: var(--surface-2);
@@ -305,7 +307,7 @@ button:disabled, .btn:disabled {
   gap: var(--gap);
   margin-bottom: 16px;
 }
-.title-line, .station-title-line {
+.title-line {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -534,21 +536,24 @@ button:disabled, .btn:disabled {
 
 .list { display: grid; gap: var(--gap); }
 .station-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 6px 12px;
   margin: 0;
 }
-.station-main { min-width: 0; flex: 1; display: grid; gap: 4px; }
+.station-head { min-width: 0; display: grid; gap: 4px; overflow-wrap: anywhere; }
+.station-main { grid-column: 1 / -1; min-width: 0; display: grid; gap: 4px; }
+/* The controls are higher than the title line: keep them centered on it. */
+.station-row .row-actions { flex-wrap: nowrap; align-items: center; margin-block: -9px; }
+.station-row .inline-form { display: flex; }
 .station-link { font-weight: var(--fw); color: var(--text); }
 @media (hover: hover) {
   .station-link:hover { color: var(--accent); }
 }
 .station-stats { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
 .station-refresh { overflow-wrap: anywhere; }
-.auto-delete { display: inline-flex; }
+.auto-delete { display: inline-flex; align-items: center; gap: 4px; color: var(--info-text); }
 .station-description {
   display: -webkit-box;
   -webkit-box-orient: vertical;
@@ -558,9 +563,8 @@ button:disabled, .btn:disabled {
   max-width: 72ch;
 }
 .station-info {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px 16px;
+  display: grid;
+  gap: 2px;
   list-style: none;
   margin: 0;
   padding: 0;
@@ -701,6 +705,7 @@ input[aria-invalid="true"] { outline: 2px solid var(--err); }
   opacity: 0;
   pointer-events: none;
 }
+.switch:not(:has(input:checked)) + .switch-hint { display: none; }
 .switch-track {
   position: relative;
   flex: none;
@@ -937,7 +942,6 @@ progress { width: 100%; max-width: 320px; height: 8px; accent-color: var(--accen
   .topbar-right { grid-area: right; }
   .container { padding: 20px 14px 30px; }
   .page-head { flex-direction: column; }
-  .station-row { align-items: stretch; }
   .input-row { flex-wrap: wrap; }
   .info-grid { grid-template-columns: 1fr; gap: 2px; }
   .info-grid dd { margin-bottom: 8px; }

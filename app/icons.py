@@ -11,7 +11,7 @@ SYMBOLS = {
     "radio": "radio",
     "plus": "plus",
     "refresh": "refresh",
-    "edit": "pencil",
+    "edit": "wrench",
     "delete": "delete",
     "auto-delete": "delete-clock",
     "settings": "cog",

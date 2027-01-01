@@ -63,7 +63,7 @@ def test_top_bar_shows_download_stream_and_load(client, clean_activity, monkeypa
     assert data["activity"]["download"]["active"] is False
     assert data["activity"]["streams"]["active"] is False
     assert data["activity"]["load"]["active"] is True
-    assert "No episodes are being converted" in data["activity"]["load"]["tooltip"]
+    assert "converted" not in data["activity"]["load"]["tooltip"]
 
     activity.download_started(1, "Episode One", "Test Station")
     activity.download_progress(0, 100 * 1024 * 1024)
@@ -87,8 +87,8 @@ def test_top_bar_shows_download_stream_and_load(client, clean_activity, monkeypa
     assert data["activity"]["streams"]["tooltip"] == "1 stream: Mix (1)"
     assert data["activity"]["load"]["active"] is True
     assert data["activity"]["load"]["busy"] is True
-    assert "CPU load: 97 %" in data["activity"]["load"]["tooltip"]
-    assert "Memory in use: 40 %" in data["activity"]["load"]["tooltip"]
+    assert "CPU: 97 %" in data["activity"]["load"]["tooltip"]
+    assert "Memory: 40 %" in data["activity"]["load"]["tooltip"]
     assert "Temperature: 52.5 °C" in data["activity"]["load"]["tooltip"]
     assert "\n" in data["activity"]["load"]["tooltip"]
     assert " · " not in data["activity"]["load"]["tooltip"]
@@ -204,7 +204,7 @@ def test_station_list_switch_and_auto_refresh(client):
     page = client.get("/admin").text
     assert 'id="station-list"' in page
     assert 'data-status-url="/admin/stations/status"' in page
-    assert "Storage:" not in page
+    assert "GB of" not in page
     assert "data-auto-submit" in page
     assert 'data-tone="ok"><span class="dot"></span>On' not in page
     assert "Switch off: Switchable" in page

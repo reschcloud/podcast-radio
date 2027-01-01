@@ -28,17 +28,31 @@
                  data-total="{{ station.total }}"
                  data-deleted="{{ station.deleted }}"
                  data-refreshed="{{ station.last_refresh_at.isoformat() if station.last_refresh_at else '' }}">
-          <div class="station-main">
-            <div class="station-title-line">
-              <a class="station-link" href="{{ root }}/admin/stations/{{ station.id }}">{{ station.title }}</a>
-              {% if station.auto_delete %}
-                <span class="auto-delete muted" title="{{ t('Automatic deletion is on: old episodes make room when storage is low.') }}">{{ mdi("auto-delete", 18, t("Automatic deletion is on: old episodes make room when storage is low.")) }}</span>
-              {% endif %}
-            </div>
+          <div class="station-head">
+            <a class="station-link" href="{{ root }}/admin/stations/{{ station.id }}">{{ station.title }}</a>
             {% if station.description %}<p class="station-description muted">{{ station.description|striptags }}</p>{% endif %}
+          </div>
+          <div class="row-actions">
+            <a class="icon-btn" href="{{ root }}/admin/stations/{{ station.id }}" title="{{ t('Edit') }}" aria-label="{{ t('Edit') }}: {{ station.title }}">{{ mdi("edit") }}</a>
+            <form method="post" action="{{ root }}/admin/stations/{{ station.id }}/toggle" class="inline-form">
+              <input type="hidden" name="_csrf" value="{{ csrf }}">
+              <label class="switch" title="{{ t('Switch off') if station.enabled else t('Switch on') }}">
+                <input type="checkbox" name="enabled" value="1" data-auto-submit {% if station.enabled %}checked{% endif %}
+                       aria-label="{{ t('Switch off') if station.enabled else t('Switch on') }}: {{ station.title }}">
+                <span class="switch-track" aria-hidden="true"></span>
+              </label>
+              <noscript>
+                <button type="submit" class="btn-ghost">{{ t("Switch off") if station.enabled else t("Switch on") }}</button>
+              </noscript>
+            </form>
+          </div>
+          <div class="station-main">
             <div class="station-stats">
               <span class="badge" data-tone="{{ 'ok' if station.ready else 'muted' }}">{{ mdi("check", 14) }} {{ t("{ready}/{total} episodes downloaded", ready=station.ready, total=station.total) }}</span>
-              <span class="badge" data-tone="muted">{{ mdi("delete", 14) }} {{ t("{n} automatically deleted", n=station.deleted) }}</span>
+              {% if station.auto_delete %}
+                {% set auto_label = t("Automatic deletion is on: old episodes make room when storage is low.") ~ " " ~ t("{n} automatically deleted", n=station.deleted) %}
+                <span class="auto-delete" role="img" aria-label="{{ auto_label }}" title="{{ auto_label }}">{{ mdi("auto-delete") }} {{ station.deleted }}</span>
+              {% endif %}
               {% if station.pending > 0 %}
                 <span class="badge" data-tone="accent">{{ mdi("download-active", 14) }} {{ t("{pending} pending", pending=station.pending) }}</span>
               {% endif %}
@@ -50,10 +64,10 @@
               {% endif %}
             </div>
             <ul class="station-info muted">
-              <li>{{ t("Own files") if station.own_files else station.feed_host }}</li>
+              {% if station.own_files %}<li>{{ t("Own files") }}</li>{% endif %}
               {% if station.ready %}
                 <li>{{ t("Playing time: {duration}", duration=station.duration|duration) }}</li>
-                <li>{{ station.size|bytes }}</li>
+                <li>{{ t("Size: {size}", size=station.size|bytes) }}</li>
               {% endif %}
               {% if station.latest %}<li>{{ t("Newest episode: {date}", date=station.latest|date) }}</li>{% endif %}
             </ul>
@@ -67,20 +81,6 @@
             {% if station.last_error %}
               <div class="error-text">{{ t("The last feed refresh failed. Open the station to see the error.") }}</div>
             {% endif %}
-          </div>
-          <div class="row-actions">
-            <form method="post" action="{{ root }}/admin/stations/{{ station.id }}/toggle" class="inline-form">
-              <input type="hidden" name="_csrf" value="{{ csrf }}">
-              <label class="switch" title="{{ t('Switch off') if station.enabled else t('Switch on') }}">
-                <input type="checkbox" name="enabled" value="1" data-auto-submit {% if station.enabled %}checked{% endif %}
-                       aria-label="{{ t('Switch off') if station.enabled else t('Switch on') }}: {{ station.title }}">
-                <span class="switch-track" aria-hidden="true"></span>
-              </label>
-              <noscript>
-                <button type="submit" class="btn-ghost">{{ t("Switch off") if station.enabled else t("Switch on") }}</button>
-              </noscript>
-            </form>
-            <a class="btn-ghost" href="{{ root }}/admin/stations/{{ station.id }}">{{ mdi("edit") }} <span>{{ t("Edit") }}</span></a>
           </div>
         </article>
       {% endfor %}
