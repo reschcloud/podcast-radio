@@ -56,7 +56,6 @@
                 <li>{{ station.size|bytes }}</li>
               {% endif %}
               {% if station.latest %}<li>{{ t("Newest episode: {date}", date=station.latest|date) }}</li>{% endif %}
-              <li><code>{{ root }}/stream/{{ station.slug }}.mp3</code></li>
             </ul>
             <p class="muted" data-station-setup {% if not (station.setup and station.setup.summary) %}hidden{% endif %}>{{ station.setup.summary if station.setup else '' }}</p>
             <div class="station-progress" data-station-progress {% if not station.progress %}hidden{% endif %}>

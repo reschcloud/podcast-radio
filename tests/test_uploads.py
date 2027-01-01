@@ -100,6 +100,8 @@ def test_upload_in_parts_convert_and_delete(client, tmp_path):
     with SessionLocal() as db:
         episode = db.get(Episode, episode_id)
         assert episode.status == "ready"
+        # Uploaded files get the audio format from the settings, like downloads.
+        assert (episode.bitrate_kbps, episode.channels) == (64, 1)
         media = feeds.episode_path(episode)
     assert media.exists() and not source.exists()
     assert client.get("/admin").status_code == 200

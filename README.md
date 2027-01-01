@@ -54,7 +54,7 @@ und ihren Daten zurück.
   Server, abschaltbar); die Auswahl eines Treffers prüft die Feed-URL sofort. Die
   Senderseite zeigt bei neuen Sendern jeden Schritt (Feed prüfen, Folgenliste laden, Folgen
   herunterladen) und danach den Stand der Downloads; sie aktualisiert sich selbst. Die
-  Senderliste zeigt Beschreibung, Spielzeit, Größe, neueste Folge und Stream-Adresse.
+  Senderliste zeigt Beschreibung, Spielzeit, Größe und neueste Folge.
 - **Stabile Wiedergabe:** Die App wandelt alle Folgen in ein MP3-Format mit fester Bitrate
   (Standard 96 kBit/s mono). Beim Verbinden sendet der Server einen Vorlaufpuffer (Standard
   30 Sekunden), danach in Echtzeit. Bricht die Verbindung ab, verbindet sich der Player
