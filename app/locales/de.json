@@ -322,5 +322,11 @@
   "{n} automatically deleted": "{n} automatisch gelöscht",
   "Download removed episodes again": "Entfernte Folgen erneut herunterladen",
   "Automatic deletion is on: old episodes make room when storage is low.": "Automatisches Löschen ist ein: Alte Folgen machen Platz, wenn der Speicherplatz knapp ist.",
-  "When storage is low: each station has a switch for automatic deletion on its page. The app deletes nothing when this cannot free enough storage, for example when backups fill the disk.": "Bei wenig Speicherplatz: Jeder Sender hat auf seiner Seite einen Schalter für das automatische Löschen. Die App löscht nichts, wenn das nicht genug Speicherplatz frei macht, zum Beispiel wenn Backups die Festplatte füllen."
+  "When storage is low: each station has a switch for automatic deletion on its page. The app deletes nothing when this cannot free enough storage, for example when backups fill the disk.": "Bei wenig Speicherplatz: Jeder Sender hat auf seiner Seite einen Schalter für das automatische Löschen. Die App löscht nichts, wenn das nicht genug Speicherplatz frei macht, zum Beispiel wenn Backups die Festplatte füllen.",
+  "Load missing episodes while somebody listens": "Fehlende Folgen beim Hören laden",
+  "For episodes that do not fit into the storage. The app loads one episode ahead after 1 minute of listening and deletes it after it has played.": "Für Folgen, für die der Speicherplatz nicht reicht. Die App lädt nach 1 Minute Hören eine Folge im Voraus und löscht sie nach dem Abspielen.",
+  "Storage for these episodes (MB)": "Speicherplatz für diese Folgen (MB)",
+  "While the switch is on, normal downloads keep this storage free in addition to the reserve.": "Ist der Schalter ein, lassen normale Downloads diesen Speicherplatz zusätzlich zur Reserve frei.",
+  "Loaded for listeners. The app deletes the file after it has played.": "Für Hörer geladen. Die App löscht die Datei nach dem Abspielen.",
+  "Loads while somebody listens.": "Wird beim Hören geladen."
 }

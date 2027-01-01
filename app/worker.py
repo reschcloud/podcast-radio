@@ -15,7 +15,7 @@ from datetime import timedelta
 
 from sqlalchemy import select
 
-from . import appsettings, events, feeds, notify, stats, updatecheck
+from . import appsettings, events, feeds, notify, stats, streamcache, updatecheck
 from .config import Settings, get_settings
 from .db import SessionLocal
 from .models import Episode, Station, utcnow
@@ -137,6 +137,11 @@ class Worker:
             except Exception as exc:
                 log.info("refresh of station %s failed: %s", station_id, exc)
         feeds.log_storage_state(feeds.storage_info(settings), settings)
+        try:
+            # Before the normal downloads: somebody listens and waits for it.
+            streamcache.run(settings)
+        except Exception:
+            log.exception("loading episodes for listeners failed")
         processed = feeds.process_pending(settings, limit=3)
         reencoded = feeds.process_reencode(settings, limit=1)
         if processed >= 3 or reencoded:

@@ -26,6 +26,8 @@ DEFAULTS: dict[str, str] = {
     "telegram_chat_id": "",
     "allow_private_networks": "false",
     "show_now_playing": "false",
+    "stream_missing": "false",
+    "stream_cache_mb": "500",
 }
 
 

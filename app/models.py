@@ -91,6 +91,11 @@ class Episode(Base):
     channels: Mapped[int | None] = mapped_column(Integer)
     # Set when the operator asks to convert this ready episode to the current format.
     reencode: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    # In the stream cache since (ADR 0034): the file exists only for the live timeline, the
+    # status stays "deleted" or "pending".
+    cached_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Last time the stream cache took this episode; the one with the longest wait is next.
+    streamed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     downloaded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 

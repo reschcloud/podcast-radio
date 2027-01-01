@@ -160,6 +160,40 @@ def stream_ended(station: str) -> None:
             del _streams[station]
 
 
+# Stations with listeners: station ID -> [listeners, listening since, last listener left at].
+_listening: dict[int, list] = {}
+# A listener who comes back within this time (reconnect) continues the old session.
+LISTENING_GAP_SECONDS = 60.0
+
+
+def listener_joined(station_id: int) -> None:
+    now = time.monotonic()
+    with _lock:
+        entry = _listening.get(station_id)
+        if entry is None or (entry[0] == 0 and now - entry[2] > LISTENING_GAP_SECONDS):
+            entry = _listening[station_id] = [0, now, now]
+        entry[0] += 1
+
+
+def listener_left(station_id: int) -> None:
+    with _lock:
+        entry = _listening.get(station_id)
+        if entry is not None:
+            entry[0] = max(0, entry[0] - 1)
+            entry[2] = time.monotonic()
+
+
+def stations_heard_for(seconds: float) -> list[int]:
+    """Stations that somebody hears now, for at least this long."""
+    now = time.monotonic()
+    with _lock:
+        return sorted(
+            station_id
+            for station_id, (count, since, _) in _listening.items()
+            if count > 0 and now - since >= seconds
+        )
+
+
 def active_streams() -> int:
     with _lock:
         return sum(_streams.values())

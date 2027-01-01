@@ -99,6 +99,7 @@ docker compose -f compose.yaml -f compose.dev.yaml run --rm --entrypoint pytest 
   `notification_state`;
   `app/security.py` – session key derivation and password fingerprint; the GUI password comes
   from `.env` (ADR 0029); `app/passkeys.py` – passkeys (WebAuthn, ADR 0030).
+- `app/streamcache.py` – loads missing episodes ahead for stations with listeners (ADR 0034).
 - `app/uploads.py` – upload of audio files in parts to a station without a feed (ADR 0032).
 - `app/seed.py` – seeds the two disabled example stations (Photography Matters, Audiodump)
   once into an empty station table (`example_stations_seeded` setting), called from lifespan;
@@ -170,7 +171,8 @@ docker compose -f compose.yaml -f compose.dev.yaml run --rm --entrypoint pytest 
 - **Runtime settings live in the database (`settings` table), editable in the GUI;**
   `prebuffer_seconds`, `refresh_minutes`, `download_limit_kbps` (0 = unlimited; the GUI
   edits it in Mbit/s), `min_free_mb`, `episode_limit`,
-  `allow_private_networks`, `telegram_bot_token`, `telegram_chat_id`, `bitrate`,
+  `allow_private_networks`, `stream_missing`, `stream_cache_mb`,
+  `telegram_bot_token`, `telegram_chat_id`, `bitrate`,
   `channels`. On first start `seed_defaults` copies the current `.env`/config values into
   the DB (old `.env` values keep working as initial defaults); afterwards the DB value is
   authoritative (ADR 0014, 0023).
@@ -190,6 +192,11 @@ docker compose -f compose.yaml -f compose.dev.yaml run --rm --entrypoint pytest 
   Downloads run newest first. `feeds.downloads_blocked()` drives the red dot and the warnings in
   the admin pages. Low storage is logged once when it starts and once when it ends
   (`feeds.log_storage_state`).
+- **Stream cache** (ADR 0034): an episode with `cached_at` has a file but keeps the status
+  `deleted` or `pending`. Use `ready_ids` for stored episodes only; code that plays accepts both.
+  Insert into the live timeline only with `playback.insert_next`, never before the place that
+  streams have reached. Errors of episodes that did not fit start with `feeds.STORAGE_ERROR`.
+  Without listeners nothing may be downloaded for it.
 - **Third-party hosts are untrusted** (ADR 0017): create HTTP clients for feeds and audio
   with `feeds.http_client()` (address check on every hop, max 5 redirects) and read
   bodies with `feeds.read_limited` or a size/deadline check; never `response.content` on
@@ -200,7 +207,8 @@ docker compose -f compose.yaml -f compose.dev.yaml run --rm --entrypoint pytest 
   that resets an episode to `pending` by hand also resets both columns.
 - **Transcoding:** `feeds.download_episode` writes the original source to `data/tmp/` only,
   runs `_transcode` (libmp3lame CBR, effective DB bitrate/channels, ID3 tags), then deletes
-  the original. Under `data/media/` live only normalized MP3s and waiting `.upload` files. After a format change,
+  the original. Under `data/media/` live only normalized MP3s and waiting `.upload`
+  files. After a format change,
   Settings shows ready episodes in another format (legacy rows are estimated from size and
   duration) and queues `feeds.reencode_episode`; a missing/unconvertible local file returns
   the episode to `pending` for a fresh download (ADR 0023).
@@ -281,7 +289,8 @@ docker compose -f compose.yaml -f compose.dev.yaml run --rm --entrypoint pytest 
   station refresh deduplication, download/transcode with a generated tone (skipped if ffmpeg
   is missing), live timeline advance/trim/extension, async stream start and end, web routes
   (login, CSRF, station CRUD and on/off, feed URL test endpoint, confirmation page,
-  settings), the update check, episode limit/storage/mix features, automatic deletion (`test_room.py`), Telegram
+  settings), the update check, episode limit/storage/mix features, automatic deletion
+  (`test_room.py`), stream cache (`test_streamcache.py`), Telegram
   notifications (`test_notify.py`), preflight, migrations against the models, podcast
   search, activity icons (`test_activity.py`), system log/stats/settings charts and PWA
   routes (`test_system.py`), sign-in form and passkeys with a software authenticator

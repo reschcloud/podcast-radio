@@ -276,6 +276,9 @@ def _station_detail_render(
         episodes=episodes,
         form=form,
         errors=errors or {},
+        streamable=set(feeds.stream_candidates(db, station.id))
+        if station.enabled and appsettings.get_bool(db, "stream_missing", False)
+        else set(),
         download_progress=_download_progress(station),
         status_code=status_code,
     )
@@ -1011,6 +1014,8 @@ def settings_page(request: Request, db: Session = Depends(get_db)):
         telegram_chat_id=appsettings.get_setting(db, "telegram_chat_id", "") or "",
         allow_private_networks=appsettings.get_bool(db, "allow_private_networks", False),
         show_now_playing=appsettings.get_bool(db, "show_now_playing", False),
+        stream_missing=appsettings.get_bool(db, "stream_missing", False),
+        stream_cache_mb=appsettings.get_int(db, "stream_cache_mb", 500),
         passkeys=db.scalars(select(Passkey).order_by(Passkey.id)).all(),
         human_bytes=human_bytes,
         system=_system_view(span, info),
@@ -1123,6 +1128,8 @@ def settings_stream(
     min_free_mb: str = Form(""),
     allow_private_networks: str = Form(""),
     show_now_playing: str = Form(""),
+    stream_missing: str = Form(""),
+    stream_cache_mb: str = Form(""),
     csrf_token: str = Form("", alias="_csrf"),
     db: Session = Depends(get_db),
 ):
@@ -1131,8 +1138,9 @@ def settings_stream(
         prebuffer = int(prebuffer_seconds.strip())
         refresh = int(refresh_minutes.strip())
         min_free = int(min_free_mb.strip())
+        cache_mb = int(stream_cache_mb.strip() or appsettings.get_int(db, "stream_cache_mb", 500))
     except ValueError:
-        prebuffer = refresh = min_free = -1
+        prebuffer = refresh = min_free = cache_mb = -1
     download_limit = -1
     mbps_text = download_limit_mbps.strip()
     kbps_text = download_limit_kbps.strip()
@@ -1155,6 +1163,7 @@ def settings_stream(
         and 5 <= refresh <= 10080
         and 0 <= download_limit <= 100000
         and 0 <= min_free <= 1000000
+        and 100 <= cache_mb <= 100000
     )
     if not valid:
         flash(request, t("Enter valid numbers for the stream settings."), "error")
@@ -1163,6 +1172,8 @@ def settings_stream(
     appsettings.set_setting(db, "refresh_minutes", str(refresh))
     appsettings.set_setting(db, "download_limit_kbps", str(download_limit))
     appsettings.set_setting(db, "min_free_mb", str(min_free))
+    appsettings.set_setting(db, "stream_cache_mb", str(cache_mb))
+    appsettings.set_bool(db, "stream_missing", form_bool({"on": stream_missing}, "on"))
     appsettings.set_bool(
         db,
         "allow_private_networks",

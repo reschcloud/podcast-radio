@@ -39,3 +39,4 @@ rewritten; a changed decision gets a new ADR that supersedes the old one.
 | [0031](0031-clean-up-before-updates-and-backups.md) | `setup.sh` cleans up before it writes | accepted |
 | [0032](0032-stations-with-own-files.md) | Stations with own files, uploaded in the browser | accepted |
 | [0033](0033-stations-release-episodes-when-storage-is-low.md) | Each station decides whether its old episodes make room for new ones | accepted |
+| [0034](0034-load-missing-episodes-for-listeners.md) | Missing episodes load ahead while somebody listens | accepted |

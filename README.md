@@ -310,6 +310,19 @@ Die App lädt gelöschte Folgen nicht von selbst wieder herunter. Auf der Sender
 **Entfernte Folgen erneut herunterladen**. Die Senderliste zeigt je Sender, wie viele Folgen
 heruntergeladen und wie viele automatisch gelöscht sind (auch durch die Anzahl der Folgen).
 
+### Fehlende Folgen beim Hören laden
+
+Folgen, für die der Speicherplatz nicht reicht, können trotzdem laufen. Dazu in **Einstellungen →
+Stream und Speicherplatz** „Fehlende Folgen beim Hören laden“ einschalten (Standard: aus).
+
+- Hört jemand einen Sender länger als eine Minute, lädt die App eine fehlende Folge im Voraus und
+  löscht sie nach dem Abspielen. Ohne Hörer lädt sie nichts.
+- Gespeicherte und fehlende Folgen wechseln sich ab. Klappt ein Download nicht rechtzeitig, läuft
+  eine gespeicherte Folge. Zum Start braucht ein Sender mindestens eine gespeicherte Folge.
+- Der Speicherplatz dafür (Standard 500 MB) bleibt zusätzlich zur Reserve frei. Normale Downloads
+  haben dadurch weniger Platz; Sender mit automatischem Löschen geben dafür alte Folgen ab.
+- Die App lädt die Folge bei jedem Abspielen neu. Das braucht Datenvolumen.
+
 ### Umwandlung
 
 Die App wandelt jede Folge **beim Herunterladen** um, nie beim Abspielen. Die Originaldatei

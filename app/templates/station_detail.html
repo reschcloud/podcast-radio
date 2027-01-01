@@ -172,6 +172,11 @@
               <td>
                 {{ episode.title }}
                 {% if episode.error %}<div class="error-text">{{ episode.error }}</div>{% endif %}
+                {% if episode.cached_at %}
+                  <div class="muted">{{ t("Loaded for listeners. The app deletes the file after it has played.") }}</div>
+                {% elif episode.id in streamable %}
+                  <div class="muted">{{ t("Loads while somebody listens.") }}</div>
+                {% endif %}
                 {% if episode.status == "pending" and episode.next_attempt_at %}
                   <div class="muted">{{ t("Next try: {when}", when=episode.next_attempt_at|dt) }}</div>
                 {% endif %}

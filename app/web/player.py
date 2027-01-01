@@ -26,14 +26,18 @@ def active_streams() -> int:
     return activity.active_streams()
 
 
-async def _counted(stream: AsyncIterator[bytes], station: str) -> AsyncIterator[bytes]:
+async def _counted(
+    stream: AsyncIterator[bytes], station: str, station_id: int
+) -> AsyncIterator[bytes]:
     """Count a stream from its first byte until it ends or the listener disconnects."""
     activity.stream_started(station)
+    activity.listener_joined(station_id)
     try:
         async for chunk in stream:
             yield chunk
     finally:
         activity.stream_ended(station)
+        activity.listener_left(station_id)
 
 
 @router.get("/", response_class=HTMLResponse)
@@ -130,7 +134,9 @@ def stream_station(slug: str):
         "Accept-Ranges": "none",
     }
     return StreamingResponse(
-        _counted(iter_stream(found[0]), found[1]), media_type="audio/mpeg", headers=headers
+        _counted(iter_stream(found[0]), found[1], found[0]),
+        media_type="audio/mpeg",
+        headers=headers,
     )
 
 

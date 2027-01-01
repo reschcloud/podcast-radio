@@ -120,6 +120,17 @@
         </div>
       </div>
       <label class="switch">
+        <input type="checkbox" name="stream_missing" value="1" {% if stream_missing %}checked{% endif %}>
+        <span class="switch-track" aria-hidden="true"></span>
+        <span>{{ t("Load missing episodes while somebody listens") }}</span>
+      </label>
+      <p class="hint">{{ t("For episodes that do not fit into the storage. The app loads one episode ahead after 1 minute of listening and deletes it after it has played.") }}</p>
+      <div class="field number-field">
+        <label for="stream_cache_mb">{{ t("Storage for these episodes (MB)") }}</label>
+        <input id="stream_cache_mb" name="stream_cache_mb" type="number" min="100" max="100000" step="1" value="{{ stream_cache_mb }}" required aria-describedby="hint-cache" autocomplete="off">
+        <p class="hint" id="hint-cache">{{ t("While the switch is on, normal downloads keep this storage free in addition to the reserve.") }}</p>
+      </div>
+      <label class="switch">
         <input type="checkbox" name="show_now_playing" value="1" {% if show_now_playing %}checked{% endif %}>
         <span class="switch-track" aria-hidden="true"></span>
         <span>{{ t("Show the current episode in the player") }}</span>

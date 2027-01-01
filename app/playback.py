@@ -43,6 +43,8 @@ READ_SIZE = 65536
 # Trim the stored playlist when the live position is this far in; keep some history.
 TRIM_AFTER = 200
 TRIM_KEEP = 20
+# Safety on top of the prebuffer when an episode is inserted into the timeline.
+INSERT_MARGIN_SECONDS = 15
 
 _locks: dict[int, threading.Lock] = {}
 _locks_guard = threading.Lock()
@@ -101,6 +103,11 @@ def ready_ids(db: Session, station_id: int) -> list[int]:
             .order_by(Episode.id)
         ).all()
     )
+
+
+def cached_ids(db: Session) -> set[int]:
+    """Episodes in the stream cache: playable, but never part of a shuffled round."""
+    return set(db.scalars(select(Episode.id).where(Episode.cached_at.is_not(None))).all())
 
 
 def _load_playlist(state: StationState) -> tuple[int, list[int]]:
@@ -177,6 +184,8 @@ def resolve_live(station_id: int, now: datetime | None = None) -> LivePosition |
                 db.flush()
             ready = set(ready_ids(db, station_id))
             base, playlist = _load_playlist(state)
+            if ready:
+                ready |= cached_ids(db)
             if not ready:
                 state.playlist_json = _dump_playlist(base + len(playlist), [])
                 state.position = 0
@@ -245,6 +254,78 @@ def resolve_live(station_id: int, now: datetime | None = None) -> LivePosition |
             )
 
 
+def _next_free_index(
+    db: Session, state: StationState, playlist: list[int], now: datetime, settings: Settings
+) -> int:
+    """First entry that no running stream has reached; streams are ahead by the prebuffer."""
+    horizon = now + timedelta(
+        seconds=appsettings.get_int(db, "prebuffer_seconds", settings.prebuffer_seconds)
+        + INSERT_MARGIN_SECONDS
+    )
+    end = as_utc(state.started_at) or now
+    index = state.position
+    while index < len(playlist):
+        end += timedelta(seconds=_episode_duration(db, playlist[index], settings))
+        index += 1
+        if end >= horizon:
+            break
+    return index
+
+
+def upcoming(station_id: int) -> tuple[list[int], list[int]] | None:
+    """(entries up to the next free place, entries after it) of the live timeline."""
+    if resolve_live(station_id) is None:
+        return None
+    with SessionLocal() as db:
+        state = db.get(StationState, station_id)
+        if state is None:
+            return None
+        _, playlist = _load_playlist(state)
+        index = _next_free_index(db, state, playlist, utcnow(), get_settings())
+        return playlist[:index], playlist[index:]
+
+
+def insert_next(station_id: int, episode_id: int) -> bool:
+    """Put an episode at the next place of the live timeline that no stream has reached."""
+    if resolve_live(station_id) is None:
+        return False
+    with _lock_for(station_id):
+        with SessionLocal() as db:
+            state = db.get(StationState, station_id)
+            if state is None:
+                return False
+            base, playlist = _load_playlist(state)
+            index = _next_free_index(db, state, playlist, utcnow(), get_settings())
+            playlist.insert(index, episode_id)
+            state.playlist_json = _dump_playlist(base, playlist)
+            state.updated_at = utcnow()
+            db.commit()
+            return True
+
+
+def cached_in_use(cached: set[int]) -> set[int]:
+    """Cached episodes that a live timeline still needs (one entry back for slow listeners)."""
+    used: set[int] = set()
+    with SessionLocal() as db:
+        stations = [
+            state.station_id
+            for state in db.scalars(select(StationState))
+            if cached.intersection(_load_playlist(state)[1])
+        ]
+    for station_id in stations:
+        # Without listeners nobody else moves the timeline on.
+        live = resolve_live(station_id)
+        if live is not None:
+            used |= cached.intersection(live.playlist[max(0, live.position - 1) :])
+    return used
+
+
+def stored_playlist(station_id: int) -> tuple[int, list[int]] | None:
+    with SessionLocal() as db:
+        state = db.get(StationState, station_id)
+        return _load_playlist(state) if state is not None else None
+
+
 def extend_playlist(station_id: int, known_end: int) -> tuple[int, list[int]] | None:
     """Return the stored playlist as (base, entries); extend it if it ends at ``known_end``.
 
@@ -271,13 +352,17 @@ def _episode_info(episode_id: int) -> tuple[Path, float, int] | None:
         episode = db.get(Episode, episode_id)
         if (
             episode is None
-            or episode.status != "ready"
+            or (episode.status != "ready" and episode.cached_at is None)
             or not episode.filename
             or episode.size_bytes is None
         ):
             return None
         path = settings.media_dir / str(episode.station_id) / episode.filename
         if not path.is_file():
+            if episode.cached_at is not None:
+                feeds.drop_cached(episode)
+                db.commit()
+                return None
             # The file was removed outside the app: download the episode again instead
             # of offering it to every stream.
             log.warning("media file missing, episode %s is downloaded again: %s", episode_id, path)
@@ -379,3 +464,8 @@ async def iter_stream(station_id: int, now: datetime | None = None) -> AsyncIter
                     sent_seconds += len(chunk) * seconds_per_byte
         finally:
             handle.close()
+        # The stream cache inserts episodes into the timeline (ADR 0034): read it again.
+        stored = await run(stored_playlist, station_id)
+        if stored is not None:
+            base, playlist = stored
+            index = max(index, base)
