@@ -141,9 +141,9 @@
       </div>
     </form>
     <dl class="info-grid settings-info">
-      <dt>{{ t("Storage") }}</dt>
-      <dd>{{ t("{free} free of {total}", free=human_bytes(disk_free), total=human_bytes(disk_total)) }}
-        <progress max="{{ disk_total }}" value="{{ disk_used }}" aria-label="{{ t('Storage') }}"></progress>
+      <dt>{{ t("Storage used") }}</dt>
+      <dd>{{ t("{used} of {total}", used=human_bytes(disk_used), total=human_bytes(disk_total)) }}
+        <progress max="{{ disk_total }}" value="{{ disk_used }}" aria-label="{{ t('Storage used') }}"></progress>
         {% if disk_low %}
           <div class="error-text">{{ t("Low storage. New downloads are paused.") }}</div>
         {% endif %}

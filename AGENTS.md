@@ -99,6 +99,7 @@ docker compose -f compose.yaml -f compose.dev.yaml run --rm --entrypoint pytest 
   `notification_state`;
   `app/security.py` – session key derivation and password fingerprint; the GUI password comes
   from `.env` (ADR 0029); `app/passkeys.py` – passkeys (WebAuthn, ADR 0030).
+- `app/uploads.py` – upload of audio files in parts to a station without a feed (ADR 0032).
 - `app/seed.py` – seeds the two disabled example stations (Photography Matters, Audiodump)
   once into an empty station table (`example_stations_seeded` setting), called from lifespan;
   tests create stations directly, so the seed only runs in real app startup (`client`
@@ -131,6 +132,14 @@ docker compose -f compose.yaml -f compose.dev.yaml run --rm --entrypoint pytest 
   `started_at`. `base` is the absolute index of the first item; the front is trimmed and
   `base` grows. Streams count absolute indices; `extend_playlist(station_id, known_end)`
   appends a round only when the stored list ends at `known_end`.
+- **Stations with own files** (ADR 0032): `Station.own_files` = no feed URL and not the Mix
+  station. Their episodes have the source `upload:<id>`; the original waits as
+  `data/media/<station id>/<id>.upload` until the worker converted it. Nothing deletes uploaded
+  episodes automatically, and nothing may set one to `pending` without its `.upload` file.
+  Queries over feed stations filter `Station.feed_url != ""`.
+- **Setup status** (`admin._station_setup`): the steps feed, list, download, play of a new
+  station come from the database plus `activity.feed_read()`; the station page and the list
+  show them through the status endpoints.
 - **WordPress feeds:** older episodes are behind `?paged=N`; past the last page WordPress can
   return HTTP 404 with a valid empty RSS body, so feed parsing checks parsed content, not
   HTTP status. Pagination is skipped automatically for non-WordPress feeds.
@@ -188,7 +197,7 @@ docker compose -f compose.yaml -f compose.dev.yaml run --rm --entrypoint pytest 
   that resets an episode to `pending` by hand also resets both columns.
 - **Transcoding:** `feeds.download_episode` writes the original source to `data/tmp/` only,
   runs `_transcode` (libmp3lame CBR, effective DB bitrate/channels, ID3 tags), then deletes
-  the original. Only normalized MP3s live under `data/media/`. After a format change,
+  the original. Under `data/media/` live only normalized MP3s and waiting `.upload` files. After a format change,
   Settings shows ready episodes in another format (legacy rows are estimated from size and
   duration) and queues `feeds.reencode_episode`; a missing/unconvertible local file returns
   the episode to `pending` for a fresh download (ADR 0023).
@@ -222,7 +231,7 @@ docker compose -f compose.yaml -f compose.dev.yaml run --rm --entrypoint pytest 
   download (`feeds.download_episode` reports start, progress, conversion, end; the tooltip
   shows the running episode with progress, incoming Mbit/s and pending downloads),
   headphones for running streams (counted per station in `player._counted`), and a
-  speedometer that is always visible with CPU, memory, temperature when readable and
+  speedometer that is always visible with CPU, memory, used storage, temperature when readable and
   transcoding state; CPU or memory at 90 % or more marks it busy. In-process state only;
   `GET /admin/activity` feeds the adaptive poll in `app.js` (2 s during downloads or
   conversions, 5 s for streams, 10 s otherwise). Station list and detail refresh
@@ -273,7 +282,8 @@ docker compose -f compose.yaml -f compose.dev.yaml run --rm --entrypoint pytest 
   notifications (`test_notify.py`), preflight, migrations against the models, podcast
   search, activity icons (`test_activity.py`), system log/stats/settings charts and PWA
   routes (`test_system.py`), sign-in form and passkeys with a software authenticator
-  (`test_passkeys.py`), limits and safeguards
+  (`test_passkeys.py`), own files, setup status and removed cover images (`test_uploads.py`),
+  limits and safeguards
   (`test_hardening.py`: private addresses, size caps, retries, login limit, health check,
   stream limit, secure cookie) and i18n catalog sync.
 - Async generators are tested with `asyncio.run(...)`; no extra plugin.

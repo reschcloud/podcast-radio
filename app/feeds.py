@@ -19,6 +19,7 @@ import subprocess
 import tempfile
 import time
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -79,6 +80,21 @@ def seconds_since_activity() -> float:
 
 MIN_FREE_PERCENT = 20.0
 
+# Episodes that the operator uploaded (ADR 0032) have the source "upload:<id>". The original
+# waits as <id>.upload in the media folder of the station until it is converted.
+UPLOAD_PREFIX = "upload:"
+UPLOAD_MISSING = "uploaded file is missing; upload it again"
+
+
+def is_upload(source_url: str) -> bool:
+    return source_url.startswith(UPLOAD_PREFIX)
+
+
+def upload_path(station_id: int, source_url: str, settings: Settings | None = None) -> Path:
+    settings = settings or get_settings()
+    name = source_url.removeprefix(UPLOAD_PREFIX)
+    return settings.media_dir / str(station_id) / f"{name}.upload"
+
 
 class StorageLowError(RuntimeError):
     """Raised when the free-space reserve would be crossed during a download."""
@@ -117,6 +133,11 @@ def storage_info(settings: Settings | None = None) -> StorageInfo:
         min_free_mb=min_free_mb,
         low=low,
     )
+
+
+def reserve_bytes(info: StorageInfo) -> int:
+    """Bytes that must stay free: the configured reserve or 20 %, whichever is larger."""
+    return max(info.min_free_mb * 1048576, int(info.total_bytes * MIN_FREE_PERCENT / 100))
 
 
 def storage_low(settings: Settings | None = None) -> bool:
@@ -189,13 +210,20 @@ def enforce_station_limit(db: Session, station_id: int, limit: int) -> list[Path
 
 
 def enforce_episode_limits(limit: int | None = None) -> int:
-    """Apply the configured episode limit to every normal station; returns deleted count."""
+    """Apply the configured episode limit to every feed station; returns deleted count.
+
+    Uploaded files are never deleted automatically: no feed can bring them back (ADR 0032).
+    """
     removed = 0
     with SessionLocal() as db:
         active_limit = episode_limit(db) if limit is None else max(0, limit)
         if active_limit <= 0:
             return 0
-        stations = list(db.scalars(select(Station).where(Station.is_mix.is_(False))).all())
+        stations = list(
+            db.scalars(
+                select(Station).where(Station.is_mix.is_(False), Station.feed_url != "")
+            ).all()
+        )
         paths: list[Path] = []
         for station in stations:
             station_paths = enforce_station_limit(db, station.id, active_limit)
@@ -389,8 +417,9 @@ def fetch_feed(
     timeout: float | None = None,
     delay: float | None = None,
     retry_delay: float | None = None,
+    on_progress: Callable[[int], None] | None = None,
 ) -> FeedData:
-    """Fetch all pages of a feed.
+    """Fetch all pages of a feed; ``on_progress`` gets the episodes found after each page.
 
     WordPress feeds only contain the newest ~10 episodes on page 1; their older pages
     are requested with ?paged=N. Past the last page WordPress often answers HTTP 404 with
@@ -446,6 +475,8 @@ def fetch_feed(
                 new_count += 1
                 if len(entries) >= MAX_ENTRIES:
                     break
+            if on_progress is not None:
+                on_progress(len(entries))
             if len(entries) >= MAX_ENTRIES:
                 break
             if not wordpress or page >= MAX_PAGES:
@@ -499,10 +530,17 @@ def refresh_station(station_id: int, *, client: httpx.Client | None = None) -> i
         station = db.get(Station, station_id)
         if station is None:
             raise FeedError("station does not exist")
+        if not station.feed_url:
+            raise FeedError("the station has no feed")
         feed_url = station.feed_url
         station_title = station.title
+    activity.feed_started(station_id)
     try:
-        feed = fetch_feed(feed_url, client=client)
+        feed = fetch_feed(
+            feed_url,
+            client=client,
+            on_progress=lambda count: activity.feed_progress(station_id, count),
+        )
     except Exception as exc:
         with SessionLocal() as db:
             station = db.get(Station, station_id)
@@ -516,6 +554,8 @@ def refresh_station(station_id: int, *, client: httpx.Client | None = None) -> i
         )
         events.record("feed_error", "warn", title=station_title, message=str(exc)[:300])
         raise
+    finally:
+        activity.feed_finished(station_id)
 
     added = 0
     removed_paths: list[Path] = []
@@ -724,8 +764,61 @@ def _is_transient(exc: Exception) -> bool:
     return isinstance(exc, httpx.TransportError)
 
 
+def _fetch_source(
+    url: str,
+    src: Path,
+    settings: Settings,
+    *,
+    client: httpx.Client | None,
+    download_limit_kbps: int,
+) -> None:
+    """Download the original audio file to ``src`` within the limits of ADR 0017."""
+    owns_client = client is None
+    if client is None:
+        client = http_client()
+    try:
+        with client.stream("GET", url, timeout=settings.download_timeout_seconds) as response:
+            response.raise_for_status()
+            length = response.headers.get("content-length", "")
+            if length.isdigit() and int(length) > MAX_DOWNLOAD_BYTES:
+                raise RuntimeError("audio file is larger than 2 GB")
+            deadline = time.monotonic() + DOWNLOAD_DEADLINE_SECONDS
+            if download_limit_kbps > 0 and length.isdigit():
+                # A throttled large file needs longer: twice the planned time.
+                planned = int(length) / (download_limit_kbps * 1000 / 8)
+                deadline = max(deadline, time.monotonic() + 2 * planned + 600)
+            since_check = 0
+            received = 0
+            total = int(length) if length.isdigit() else 0
+            activity.download_progress(0, total)
+            with src.open("wb") as handle:
+                for chunk in throttled_chunks(response, download_limit_kbps):
+                    handle.write(chunk)
+                    received += len(chunk)
+                    since_check += len(chunk)
+                    activity.download_progress(received, total)
+                    if received > MAX_DOWNLOAD_BYTES:
+                        raise RuntimeError("audio file is larger than 2 GB")
+                    if time.monotonic() > deadline:
+                        raise TransientDownloadError("download took too long")
+                    if since_check >= 1024 * 1024:
+                        since_check = 0
+                        if storage_low(settings):
+                            raise StorageLowError(
+                                f"{storage_error_message(settings)} during download"
+                            )
+    finally:
+        if owns_client:
+            client.close()
+    if src.stat().st_size == 0:
+        raise RuntimeError("downloaded file is empty")
+
+
 def download_episode(episode_id: int, *, client: httpx.Client | None = None) -> bool:
-    """Download and transcode one pending episode. Returns True when ready."""
+    """Download (or take the uploaded file) and transcode one pending episode.
+
+    Returns True when the episode is ready.
+    """
     settings = get_settings()
     with SessionLocal() as db:
         episode = db.get(Episode, episode_id)
@@ -751,51 +844,28 @@ def download_episode(episode_id: int, *, client: httpx.Client | None = None) -> 
         episode.error = ""
         db.commit()
 
-    src = settings.tmp_dir / f"{uuid.uuid4().hex}.source"
+    upload = is_upload(url)
+    # An uploaded original exists only once: delete it only after the final result.
+    keep_source = upload
+    if upload:
+        src = upload_path(station_id, url, settings)
+    else:
+        src = settings.tmp_dir / f"{uuid.uuid4().hex}.source"
     dst_tmp = settings.tmp_dir / f"{uuid.uuid4().hex}.mp3"
     final_dir = settings.media_dir / str(station_id)
-    activity.download_started(episode_id, episode_title, station_title)
+    if upload:
+        activity.transcode_started(episode_id, episode_title, station_title)
+    else:
+        activity.download_started(episode_id, episode_title, station_title)
     try:
-        owns_client = client is None
-        if client is None:
-            client = http_client()
-        try:
-            with client.stream("GET", url, timeout=settings.download_timeout_seconds) as response:
-                response.raise_for_status()
-                length = response.headers.get("content-length", "")
-                if length.isdigit() and int(length) > MAX_DOWNLOAD_BYTES:
-                    raise RuntimeError("audio file is larger than 2 GB")
-                deadline = time.monotonic() + DOWNLOAD_DEADLINE_SECONDS
-                if download_limit_kbps > 0 and length.isdigit():
-                    # A throttled large file needs longer: twice the planned time.
-                    planned = int(length) / (download_limit_kbps * 1000 / 8)
-                    deadline = max(deadline, time.monotonic() + 2 * planned + 600)
-                since_check = 0
-                received = 0
-                total = int(length) if length.isdigit() else 0
-                activity.download_progress(0, total)
-                with src.open("wb") as handle:
-                    for chunk in throttled_chunks(response, download_limit_kbps):
-                        handle.write(chunk)
-                        received += len(chunk)
-                        since_check += len(chunk)
-                        activity.download_progress(received, total)
-                        if received > MAX_DOWNLOAD_BYTES:
-                            raise RuntimeError("audio file is larger than 2 GB")
-                        if time.monotonic() > deadline:
-                            raise TransientDownloadError("download took too long")
-                        if since_check >= 1024 * 1024:
-                            since_check = 0
-                            if storage_low(settings):
-                                raise StorageLowError(
-                                    f"{storage_error_message(settings)} during download"
-                                )
-        finally:
-            if owns_client:
-                client.close()
-        if src.stat().st_size == 0:
-            raise RuntimeError("downloaded file is empty")
-        activity.download_phase("transcode")
+        if upload:
+            if not src.is_file():
+                raise RuntimeError(UPLOAD_MISSING)
+        else:
+            _fetch_source(
+                url, src, settings, client=client, download_limit_kbps=download_limit_kbps
+            )
+            activity.download_phase("transcode")
         _transcode(
             src,
             dst_tmp,
@@ -813,6 +883,7 @@ def download_episode(episode_id: int, *, client: httpx.Client | None = None) -> 
             episode = db.get(Episode, episode_id)
             if episode is None or db.get(Station, station_id) is None:
                 # Deleted while downloading: do not create media files for it.
+                keep_source = False
                 return False
             final_dir.mkdir(parents=True, exist_ok=True)
             os.replace(dst_tmp, final_path)
@@ -829,6 +900,7 @@ def download_episode(episode_id: int, *, client: httpx.Client | None = None) -> 
             episode.attempts = 0
             episode.next_attempt_at = None
             db.commit()
+        keep_source = False
         log.info(
             "episode %s ready (%.1f s, %d bytes, %s)",
             episode_id,
@@ -862,6 +934,8 @@ def download_episode(episode_id: int, *, client: httpx.Client | None = None) -> 
                     episode.status = "failed"
                     final_failed = True
                 db.commit()
+            if episode is None or final_failed:
+                keep_source = False
         if retry_at is not None:
             log.info("episode %s: next try at %s", episode_id, retry_at.isoformat())
             return False
@@ -874,13 +948,14 @@ def download_episode(episode_id: int, *, client: httpx.Client | None = None) -> 
                 f"reserve {info.min_free_mb} MB).",
             )
         else:
+            action = "Conversion" if upload else "Download"
             notify.notify_disruption(
                 f"download:{station_id}",
-                f"Download failed for {station_title} – {episode_title}: {str(exc)[:200]}",
+                f"{action} failed for {station_title} – {episode_title}: {str(exc)[:200]}",
             )
             if final_failed:
                 events.record(
-                    "download_failed",
+                    "upload_failed" if upload else "download_failed",
                     "error",
                     title=episode_title,
                     station=station_title,
@@ -889,7 +964,8 @@ def download_episode(episode_id: int, *, client: httpx.Client | None = None) -> 
         return False
     finally:
         activity.download_finished()
-        src.unlink(missing_ok=True)
+        if not keep_source:
+            src.unlink(missing_ok=True)
         dst_tmp.unlink(missing_ok=True)
 
 
@@ -950,8 +1026,10 @@ def queue_outdated_for_reencode(db: Session | None = None) -> int:
 
 
 def _requeue_download(episode: Episode, message: str) -> None:
+    """Download an episode without a usable file again; an uploaded one can only fail."""
+    upload = is_upload(episode.source_url)
     episode.reencode = False
-    episode.status = "pending"
+    episode.status = "failed" if upload else "pending"
     episode.filename = None
     episode.size_bytes = None
     episode.duration_seconds = None
@@ -959,7 +1037,7 @@ def _requeue_download(episode: Episode, message: str) -> None:
     episode.channels = None
     episode.attempts = 0
     episode.next_attempt_at = None
-    episode.error = message
+    episode.error = UPLOAD_MISSING if upload else message
 
 
 def reencode_episode(episode_id: int) -> bool:
@@ -1033,11 +1111,15 @@ def reencode_episode(episode_id: int) -> bool:
         log.warning("converting episode %s paused: %s", episode_id, exc)
         return False
     except Exception as exc:
-        log.warning("converting episode %s failed: %s; downloading again", episode_id, exc)
+        log.warning("converting episode %s failed: %s", episode_id, exc)
         with SessionLocal() as db:
             episode = db.get(Episode, episode_id)
             if episode is not None and episode.status == "ready":
-                _requeue_download(episode, "converting failed; downloading again")
+                if is_upload(episode.source_url):
+                    # The file in the old format still plays and is the only copy.
+                    episode.reencode = False
+                else:
+                    _requeue_download(episode, "converting failed; downloading again")
                 db.commit()
         events.record(
             "reencode_failed",
@@ -1093,8 +1175,7 @@ def prune_shortfall(settings: Settings | None = None) -> tuple[int, int]:
     info = storage_info(settings)
     if not info.low:
         return 0, 0
-    needed = max(info.min_free_mb * 1048576, int(info.total_bytes * MIN_FREE_PERCENT / 100))
-    shortfall = max(0, needed - info.free_bytes)
+    shortfall = max(0, reserve_bytes(info) - info.free_bytes)
     with SessionLocal() as db:
         eligible = db.scalar(
             select(func.coalesce(func.sum(Episode.size_bytes), 0))
@@ -1103,6 +1184,7 @@ def prune_shortfall(settings: Settings | None = None) -> tuple[int, int]:
                 Episode.status == "ready",
                 Episode.filename.is_not(None),
                 Station.is_mix.is_(False),
+                Station.feed_url != "",
                 Station.prune_on_low_storage.is_(True),
             )
         )
@@ -1145,6 +1227,7 @@ def prune_oldest_for_space(settings: Settings | None = None) -> int:
                     Episode.status == "ready",
                     Episode.filename.is_not(None),
                     Station.is_mix.is_(False),
+                    Station.feed_url != "",
                     Station.prune_on_low_storage.is_(True),
                 )
                 .order_by(Episode.published_at.asc().nulls_first(), Episode.id.asc())
@@ -1195,7 +1278,12 @@ def process_pending(settings: Settings | None = None, limit: int = 3) -> int:
                     Station.is_mix.is_(False),
                     (Episode.next_attempt_at.is_(None)) | (Episode.next_attempt_at <= utcnow()),
                 )
-                .order_by(Episode.published_at.asc().nulls_last(), Episode.id)
+                .order_by(
+                    # Uploaded files need no download: convert them first.
+                    Episode.source_url.startswith(UPLOAD_PREFIX).desc(),
+                    Episode.published_at.asc().nulls_last(),
+                    Episode.id,
+                )
                 .limit(1)
             )
         if episode_id is None:
@@ -1253,6 +1341,15 @@ def reconcile_media(settings: Settings | None = None) -> tuple[int, int]:
     with SessionLocal() as db:
         station_ids = {str(sid) for sid in db.scalars(select(Station.id))}
         known: set[tuple[str, str]] = set()
+        waiting = {
+            upload_path(episode.station_id, episode.source_url, settings)
+            for episode in db.scalars(
+                select(Episode).where(
+                    Episode.status.in_(("pending", "downloading")),
+                    Episode.source_url.startswith(UPLOAD_PREFIX),
+                )
+            )
+        }
         for episode in db.scalars(select(Episode).where(Episode.filename.is_not(None))):
             path = episode_path(episode, settings)
             if episode.status == "ready" and (path is None or not path.is_file()):
@@ -1272,6 +1369,10 @@ def reconcile_media(settings: Settings | None = None) -> tuple[int, int]:
             continue
         for path in folder.glob("*.mp3"):
             if path.is_file() and (folder.name, path.name) not in known:
+                path.unlink(missing_ok=True)
+                deleted += 1
+        for path in folder.glob("*.upload"):
+            if path not in waiting:
                 path.unlink(missing_ok=True)
                 deleted += 1
     if requeued or deleted:

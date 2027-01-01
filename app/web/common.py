@@ -14,6 +14,7 @@ from fastapi.templating import Jinja2Templates
 
 from .. import __version__, activity, i18n, updatecheck
 from ..config import get_settings
+from ..feeds import StorageInfo
 from ..i18n import t
 from ..icons import mdi
 from ..util import human_bytes, human_duration
@@ -30,7 +31,7 @@ def _local(value: datetime | None) -> datetime | None:
     return value.astimezone(get_settings().zone)
 
 
-def _dt(value: datetime | None) -> str:
+def format_datetime(value: datetime | None) -> str:
     local = _local(value)
     if local is None:
         return "—"
@@ -60,7 +61,7 @@ def _ago(value: datetime | None) -> str:
         return t("{n} min ago", n=int(seconds // 60))
     if seconds < 86400:
         return t("{n} h ago", n=int(seconds // 3600))
-    return _dt(value)
+    return format_datetime(value)
 
 
 EPISODE_STATUS = {
@@ -82,7 +83,7 @@ def episode_status_tone(status: str) -> str:
 
 templates.env.filters["bytes"] = human_bytes
 templates.env.filters["duration"] = human_duration
-templates.env.filters["dt"] = _dt
+templates.env.filters["dt"] = format_datetime
 templates.env.filters["date"] = _date
 templates.env.filters["ago"] = _ago
 templates.env.filters["status_label"] = episode_status_label
@@ -184,7 +185,7 @@ def status_indicators() -> dict:
         "orange": waiting > 0 or notice is not None or pruned_recent or format_outdated > 0,
         "red": storage_blocked,
         "tooltip": "\n".join(parts),
-        "activity": _activity_indicators(download, waiting_downloads),
+        "activity": _activity_indicators(download, waiting_downloads, info),
     }
 
 
@@ -231,7 +232,7 @@ def download_progress_info(download: dict) -> dict:
     }
 
 
-def _activity_indicators(download: dict | None, waiting: int) -> dict:
+def _activity_indicators(download: dict | None, waiting: int, storage: StorageInfo) -> dict:
     """Top bar icons: running download, outgoing streams and live system info."""
     result: dict[str, dict] = {}
 
@@ -272,6 +273,15 @@ def _activity_indicators(download: dict | None, waiting: int) -> dict:
         parts.append(t("CPU load: {n} %", n=load.cpu_percent))
     if load.memory_percent is not None:
         parts.append(t("Memory in use: {n} %", n=load.memory_percent))
+    if storage.total_bytes > 0:
+        parts.append(
+            t(
+                "Storage in use: {used} of {total} ({n} %)",
+                used=human_bytes(storage.used_bytes),
+                total=human_bytes(storage.total_bytes),
+                n=round(storage.used_bytes * 100 / storage.total_bytes),
+            )
+        )
     if load.temperature_c is not None:
         parts.append(t("Temperature: {n} °C", n=format(load.temperature_c, "g")))
     if transcoding == 1:
@@ -306,6 +316,8 @@ EVENT_ICONS = {
     "feed_error": "rss",
     "feed_ok": "rss",
     "download_failed": "download-active",
+    "upload_failed": "alert",
+    "episode_deleted": "delete",
     "reencode_failed": "refresh",
     "reencode_queued": "refresh",
     "storage_low": "load-high",
@@ -380,6 +392,17 @@ def event_text(event: dict) -> tuple[str, str]:
             t("Download failed: {title} ({station}).", title=title, station=station),
             message,
         )
+    if kind == "upload_failed":
+        return (
+            t(
+                "The app cannot use the uploaded file {title} ({station}).",
+                title=title,
+                station=station,
+            ),
+            message,
+        )
+    if kind == "episode_deleted":
+        return t("Deleted episode {title} ({station}).", title=title, station=station), ""
     if kind == "reencode_failed":
         return (
             t("Conversion failed: {title} ({station}).", title=title, station=station),

@@ -11,9 +11,18 @@
     <div class="flash flash-error" role="alert">{{ t("Check the marked fields.") }}</div>
   {% endif %}
 
-  <form method="post" class="card form" action="{% if station_id %}{{ root }}/admin/stations/{{ station_id }}/edit{% else %}{{ root }}/admin/stations/new{% endif %}">
+  <nav class="segmented-links" aria-label="{{ t('Source of the episodes') }}">
+    <a href="{{ root }}/admin/stations/new"{% if not own_files %} aria-current="page"{% endif %}>{{ t("Podcast feed") }}</a>
+    <a href="{{ root }}/admin/stations/new?source=files"{% if own_files %} aria-current="page"{% endif %}>{{ t("Own files") }}</a>
+  </nav>
+
+  <form method="post" class="card form" action="{{ root }}/admin/stations/new">
     <input type="hidden" name="_csrf" value="{{ csrf }}">
-    {% if podcast_search_enabled %}
+    <input type="hidden" name="source" value="{{ 'files' if own_files else 'feed' }}">
+    {% if own_files %}
+      <p class="hint">{{ t("This station has no feed. Save the station first, then upload audio files on its page.") }}</p>
+    {% endif %}
+    {% if podcast_search_enabled and not own_files %}
       <div class="field podcast-search">
         <label for="podcast_search">{{ t("Find podcast") }}</label>
         <div class="input-row">
@@ -31,6 +40,7 @@
              {% if errors.title %}aria-invalid="true" aria-describedby="err-title"{% endif %}>
       {% if errors.title %}<p class="field-error" id="err-title">{{ errors.title }}</p>{% endif %}
     </div>
+    {% if not own_files %}
     <div class="field">
       <label for="feed_url">{{ t("Feed URL") }}</label>
       <div class="input-row">
@@ -43,6 +53,7 @@
       {% if errors.feed_url %}<p class="field-error" id="err-feed">{{ errors.feed_url }}</p>{% endif %}
       <p class="hint test-result" id="feed-url-result" role="status" aria-live="polite" hidden></p>
     </div>
+    {% endif %}
     <div class="field">
       <label for="slug">{{ t("Short name (in the stream address)") }}</label>
       <input id="slug" name="slug" type="text" value="{{ form.slug }}" maxlength="60"
@@ -56,7 +67,7 @@
       <span class="switch-track" aria-hidden="true"></span>
       <span>{{ t("Station is on") }}</span>
     </label>
-    {% if prune_enabled %}
+    {% if prune_enabled and not own_files %}
       <label class="switch">
         <input type="checkbox" name="prune_on_low_storage" value="1" {% if form.prune_on_low_storage %}checked{% endif %}>
         <span class="switch-track" aria-hidden="true"></span>
@@ -66,7 +77,7 @@
     {% endif %}
     <div class="form-actions">
       <button type="submit" class="btn" data-busy-text="{{ t('Saving…') }}">{{ t("Save") }}</button>
-      <a class="btn-ghost" href="{% if station_id %}{{ root }}/admin/stations/{{ station_id }}{% else %}{{ root }}/admin{% endif %}">{{ t("Cancel") }}</a>
+      <a class="btn-ghost" href="{{ root }}/admin">{{ t("Cancel") }}</a>
     </div>
   </form>
 {% endblock %}

@@ -3,10 +3,11 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from urllib.parse import urlsplit
 
-from fastapi import APIRouter, Body, Depends, Form, Request
+from fastapi import APIRouter, Body, Depends, Form, Query, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -22,6 +23,7 @@ from .. import (
     podcastsearch,
     stats,
     updatecheck,
+    uploads,
 )
 from ..config import get_settings
 from ..db import get_db
@@ -29,6 +31,7 @@ from ..i18n import t
 from ..mix import sync_mix_station
 from ..models import Episode, Passkey, Station, utcnow
 from ..passkeys import PasskeyError
+from ..playback import as_utc
 from ..util import human_bytes, slugify, valid_slug
 from ..worker import worker
 from .auth import check_passkey_request, confirm_password, credential_of
@@ -38,6 +41,7 @@ from .common import (
     event_text,
     flash,
     form_bool,
+    format_datetime,
     redirect_to,
     render,
     status_indicators,
@@ -72,6 +76,9 @@ def _station_dict(station: Station) -> dict:
     counts: dict[str, int] = {}
     for episode in episodes:
         counts[episode.status] = counts.get(episode.status, 0) + 1
+    ready = [episode for episode in episodes if episode.status == "ready"]
+    dates = [as_utc(episode.published_at) for episode in episodes if episode.published_at]
+    progress = _download_progress(station)
     return {
         "id": station.id,
         "slug": station.slug,
@@ -86,8 +93,111 @@ def _station_dict(station: Station) -> dict:
         "ready": counts.get("ready", 0),
         "pending": counts.get("pending", 0) + counts.get("downloading", 0),
         "failed": counts.get("failed", 0),
-        "progress": _download_progress(station),
+        "progress": progress,
+        "own_files": station.own_files,
+        "feed_host": (urlsplit(station.feed_url).hostname or "").removeprefix("www."),
+        "duration": sum(episode.duration_seconds or 0 for episode in ready),
+        "size": sum(episode.size_bytes or 0 for episode in ready),
+        "latest": max(dates, default=None),
+        "setup": _station_setup(station, counts, progress),
     }
+
+
+# After this time a station is no longer new: the setup steps show only without episodes.
+SETUP_SHOWN_FOR = timedelta(hours=1)
+
+
+def _station_setup(station: Station, counts: dict[str, int], progress: dict | None) -> dict | None:
+    """Live steps from a new station to the first episodes (feed, list, download, play)."""
+    if station.own_files or not station.enabled:
+        return None
+    ready = counts.get("ready", 0)
+    pending = counts.get("pending", 0) + counts.get("downloading", 0)
+    total = sum(counts.values())
+    created = as_utc(station.created_at)
+    is_new = created is not None and utcnow() - created < SETUP_SHOWN_FOR
+    if ready and not (is_new and pending):
+        return None
+
+    feed = episodes = download = ("waiting", "")
+    reading, found = activity.feed_read(station.id)
+    busy = activity.current_download() is not None
+    if total:
+        feed = ("done", "")
+        episodes = ("done", t("{n} episodes", n=total))
+    elif reading and found is None:
+        feed = ("active", t("Connecting to {host}…", host=urlsplit(station.feed_url).hostname))
+    elif reading:
+        feed = ("done", "")
+        episodes = ("active", t("{n} episodes found so far", n=found))
+    elif station.last_error:
+        feed = ("error", station.last_error)
+    elif station.last_refresh_at is not None:
+        feed = ("done", "")
+        episodes = ("error", t("No audio episodes found in this feed."))
+    elif busy:
+        feed = ("active", t("Waiting until the running download is complete."))
+    else:
+        feed = ("active", t("Starts in a few seconds."))
+
+    if total:
+        retry_at = min(
+            (
+                as_utc(episode.next_attempt_at)
+                for episode in station.episodes
+                if episode.status == "pending" and episode.next_attempt_at
+            ),
+            default=None,
+        )
+        waiting_for_retry = sum(
+            1
+            for episode in station.episodes
+            if episode.status == "pending" and episode.next_attempt_at
+        )
+        if progress is not None:
+            download = ("active", progress["description"])
+        elif not pending:
+            download = ("error", t("{failed} failed", failed=counts.get("failed", 0)))
+        elif feeds.storage_low():
+            download = ("error", t("Low storage. New downloads are paused."))
+        elif busy:
+            download = ("active", t("Waiting until the running download is complete."))
+        elif retry_at is not None and waiting_for_retry == pending:
+            download = ("active", t("Next try: {when}", when=format_datetime(retry_at)))
+        else:
+            download = ("active", t("Starts in a few seconds."))
+    play = ("waiting", "")
+    if ready:
+        play = ("done", t("{ready} ready", ready=ready))
+
+    state_labels = {
+        "done": t("Done"),
+        "active": t("In progress"),
+        "waiting": t("Not started"),
+        "error": t("Problem"),
+    }
+    steps = [
+        {
+            "key": key,
+            "label": label,
+            "state": state,
+            "state_label": state_labels[state],
+            "detail": detail,
+        }
+        for key, label, (state, detail) in (
+            ("feed", t("Check the feed"), feed),
+            ("list", t("Load the episode list"), episodes),
+            ("download", t("Download the episodes"), download),
+            ("play", t("Station can be played"), play),
+        )
+    ]
+    # One line for the station list; the progress bar and the feed error show there already.
+    summary = ""
+    if progress is None:
+        active = next((step for step in steps if step["state"] == "active"), None)
+        if active is not None:
+            summary = f"{active['label']}: {active['detail']}"
+    return {"steps": steps, "summary": summary}
 
 
 def _validate_station_form(
@@ -97,6 +207,7 @@ def _validate_station_form(
     feed_url: str,
     slug: str,
     exclude_id: int | None = None,
+    own_files: bool = False,
 ) -> tuple[dict[str, str], str, str, str]:
     errors: dict[str, str] = {}
     title = title.strip()
@@ -106,7 +217,9 @@ def _validate_station_form(
         errors["title"] = t("Enter a title.")
     elif len(title) > 200:
         errors["title"] = t("Use at most 200 characters.")
-    if not feed_url:
+    if own_files:
+        feed_url = ""
+    elif not feed_url:
         errors["feed_url"] = t("Enter a feed URL.")
     else:
         parts = urlsplit(feed_url)
@@ -196,7 +309,7 @@ def station_new(request: Request, db: Session = Depends(get_db)):
             "prune_on_low_storage": True,
         },
         errors={},
-        station_id=None,
+        own_files=request.query_params.get("source") == "files",
         prune_enabled=appsettings.get_bool(db, "prune_on_low_storage", True),
     )
 
@@ -209,19 +322,21 @@ def station_create(
     slug: str = Form(""),
     enabled: str = Form(""),
     prune_on_low_storage: str = Form(""),
+    source: str = Form("feed"),
     csrf_token: str = Form("", alias="_csrf"),
     db: Session = Depends(get_db),
 ):
     verify_csrf(request, {"_csrf": csrf_token})
+    own_files = source == "files"
     is_enabled = form_bool({"enabled": enabled}, "enabled")
     prune_enabled = appsettings.get_bool(db, "prune_on_low_storage", True)
     prune_value = (
         form_bool({"prune_on_low_storage": prune_on_low_storage}, "prune_on_low_storage")
-        if prune_enabled
+        if prune_enabled and not own_files
         else True
     )
     errors, title, feed_url, slug = _validate_station_form(
-        db, title=title, feed_url=feed_url, slug=slug
+        db, title=title, feed_url=feed_url, slug=slug, own_files=own_files
     )
     if errors:
         form = {
@@ -237,7 +352,7 @@ def station_create(
             title=t("Add station"),
             form=form,
             errors=errors,
-            station_id=None,
+            own_files=own_files,
             prune_enabled=prune_enabled,
             status_code=400,
         )
@@ -253,7 +368,10 @@ def station_create(
     sync_mix_station(db)
     worker.wake()
     events.record("station_added", "info", title=title)
-    flash(request, t("Station added. The app reads the feed in the background."))
+    if own_files:
+        flash(request, t("Station added. Upload the audio files now."))
+    else:
+        flash(request, t("Station added. The app reads the feed in the background."))
     return redirect_to(request, f"/admin/stations/{station.id}")
 
 
@@ -395,7 +513,7 @@ def station_edit(
             status_code=404,
         )
     prune_enabled = appsettings.get_bool(db, "prune_on_low_storage", True)
-    if prune_enabled:
+    if prune_enabled and not station.own_files:
         prune_value = form_bool(
             {"prune_on_low_storage": prune_on_low_storage}, "prune_on_low_storage"
         )
@@ -403,7 +521,12 @@ def station_edit(
         prune_value = station.prune_on_low_storage
     is_enabled = form_bool({"enabled": enabled}, "enabled")
     errors, title, feed_url, slug = _validate_station_form(
-        db, title=title, feed_url=feed_url, slug=slug, exclude_id=station_id
+        db,
+        title=title,
+        feed_url=feed_url,
+        slug=slug,
+        exclude_id=station_id,
+        own_files=station.own_files,
     )
     if errors:
         return _station_detail_render(
@@ -460,6 +583,7 @@ def stations_status(db: Session = Depends(get_db)):
                 if station.last_refresh_at
                 else None,
                 "progress": data["progress"],
+                "setup": data["setup"]["summary"] if data["setup"] else "",
             }
         )
     return JSONResponse({"ok": True, "stations": items}, headers={"Cache-Control": "no-store"})
@@ -525,6 +649,7 @@ def station_status(station_id: int, db: Session = Depends(get_db)):
             else None,
             "progress": progress["description"] if progress else "",
             "progress_info": progress,
+            "setup": data["setup"],
         },
         headers={"Cache-Control": "no-store"},
     )
@@ -536,6 +661,88 @@ def activity_status():
     return JSONResponse(status_indicators(), headers={"Cache-Control": "no-store"})
 
 
+@router.post("/stations/{station_id}/upload")
+def station_upload(
+    station_id: int,
+    request: Request,
+    upload: str = Query(""),
+    name: str = Query("", max_length=1000),
+    offset: int = Query(0),
+    total: int = Query(0),
+    data: bytes = Body(b"", media_type="application/octet-stream"),
+    db: Session = Depends(get_db),
+):
+    """One part of an audio file for a station without a feed (ADR 0032)."""
+    verify_csrf(request, {"_csrf": request.headers.get("x-csrf-token", "")})
+    station = db.get(Station, station_id)
+    if station is None or not station.own_files:
+        return JSONResponse(
+            {"ok": False, "message": t("The page or the item does not exist.")}, status_code=404
+        )
+    try:
+        received, complete = uploads.store_part(
+            db,
+            station,
+            upload_id=upload,
+            filename=name,
+            offset=offset,
+            total=total,
+            data=data,
+        )
+    except uploads.UploadError as exc:
+        return JSONResponse(
+            {"ok": False, "message": exc.message, "received": exc.received},
+            status_code=exc.status_code,
+        )
+    if complete:
+        worker.wake()
+    return JSONResponse({"ok": True, "received": received, "complete": complete})
+
+
+@router.post("/stations/{station_id}/episodes/{episode_id}/delete")
+def episode_delete(
+    station_id: int,
+    episode_id: int,
+    request: Request,
+    confirmed: str = Form(""),
+    csrf_token: str = Form("", alias="_csrf"),
+    db: Session = Depends(get_db),
+):
+    """Delete an uploaded episode; the next refresh would bring back one from a feed."""
+    verify_csrf(request, {"_csrf": csrf_token})
+    station = db.get(Station, station_id)
+    episode = db.get(Episode, episode_id)
+    if (
+        station is None
+        or not station.own_files
+        or episode is None
+        or episode.station_id != station_id
+    ):
+        return _not_found(request)
+    if not form_bool({"confirmed": confirmed}, "confirmed"):
+        return render(
+            request,
+            "confirm.html",
+            title=t("Delete episode"),
+            message=t("Delete the episode {title} and its file?", title=episode.title),
+            button=t("Delete episode"),
+            action=f"/admin/stations/{station_id}/episodes/{episode_id}/delete",
+            cancel=f"/admin/stations/{station_id}",
+            danger=True,
+        )
+    title = episode.title
+    paths = [feeds.episode_path(episode), feeds.upload_path(station_id, episode.source_url)]
+    db.delete(episode)
+    db.commit()
+    # Files go only after the commit: a failed commit must not leave episodes without files.
+    for path in paths:
+        if path is not None:
+            path.unlink(missing_ok=True)
+    events.record("episode_deleted", "info", title=title, station=station.title)
+    flash(request, t("Deleted {title}.", title=title))
+    return redirect_to(request, f"/admin/stations/{station_id}")
+
+
 @router.post("/stations/{station_id}/refresh")
 def station_refresh(
     station_id: int,
@@ -545,7 +752,7 @@ def station_refresh(
 ):
     verify_csrf(request, {"_csrf": csrf_token})
     station = db.get(Station, station_id)
-    if station is None or station.is_mix:
+    if station is None or not station.feed_url:
         return render(
             request,
             "error.html",
@@ -571,7 +778,7 @@ def station_retry(
 ):
     verify_csrf(request, {"_csrf": csrf_token})
     station = db.get(Station, station_id)
-    if station is None or station.is_mix:
+    if station is None or not station.feed_url:
         return render(
             request,
             "error.html",
@@ -695,10 +902,10 @@ def _system_view(span: str, storage: feeds.StorageInfo) -> dict:
     if bar is not None:
         usage.append(
             {
-                "label": t("Storage"),
+                "label": t("Storage used"),
                 "value": t(
-                    "{free} free of {total}",
-                    free=human_bytes(storage.free_bytes),
+                    "{used} of {total}",
+                    used=human_bytes(storage.used_bytes),
                     total=human_bytes(storage.total_bytes),
                 ),
                 "bar": bar,
@@ -785,7 +992,6 @@ def settings_page(request: Request, db: Session = Depends(get_db)):
         latest_version=updatecheck.notice(),
         update_checked_at=updatecheck.checked_at(),
         disk_total=info.total_bytes,
-        disk_free=info.free_bytes,
         disk_used=info.used_bytes,
         disk_low=info.low,
         episode_limit=appsettings.get_int(db, "episode_limit", 20),

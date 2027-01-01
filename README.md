@@ -46,11 +46,15 @@ und ihren Daten zurück.
   WordPress-Feeds (`?paged=N`). Neue Installationen haben zwei ausgeschaltete Beispielsender
   (Photography Matters, Audiodump); sie lassen sich in der Senderliste einschalten oder
   löschen.
+- **Eigene Dateien:** Beim Hinzufügen **Eigene Dateien** wählen, den Sender speichern und auf
+  seiner Seite Audiodateien hochladen (MP3, M4A, OGG, FLAC, WAV und andere, bis 2 GB je Datei).
+  Der Dateiname wird zum Titel. Die App löscht hochgeladene Folgen nie automatisch.
 - **Verwalten im Browser:** Sender ein- und ausschalten, bearbeiten, aktualisieren, Downloads
   wiederholen und löschen. Beim Hinzufügen nach Namen in Apple Podcasts suchen (auf dem
   Server, abschaltbar); die Auswahl eines Treffers prüft die Feed-URL sofort. Die
-  Senderseite zeigt den Stand der Downloads mit Fortschritt und aktualisiert sich selbst,
-  bis der Feed gelesen ist und alle Folgen heruntergeladen sind.
+  Senderseite zeigt bei neuen Sendern jeden Schritt (Feed prüfen, Folgenliste laden, Folgen
+  herunterladen) und danach den Stand der Downloads; sie aktualisiert sich selbst. Die
+  Senderliste zeigt Beschreibung, Spielzeit, Größe, neueste Folge und Stream-Adresse.
 - **Stabile Wiedergabe:** Die App wandelt alle Folgen in ein MP3-Format mit fester Bitrate
   (Standard 96 kBit/s mono). Beim Verbinden sendet der Server einen Vorlaufpuffer (Standard
   30 Sekunden), danach in Echtzeit. Bricht die Verbindung ab, verbindet sich der Player
@@ -83,7 +87,8 @@ und ihren Daten zurück.
   - Pfeil nach unten: ein Download läuft (Tooltip: laufende Folge mit Fortschritt,
     eingehender Traffic in Mbit/s und wartende Downloads).
   - Kopfhörer: Streams laufen (Tooltip: Anzahl je Sender).
-  - Tacho: immer sichtbar mit CPU-Last, Arbeitsspeicher, Temperatur (wenn lesbar) und
+  - Tacho: immer sichtbar mit CPU-Last, Arbeitsspeicher, belegtem Speicherplatz, Temperatur
+    (wenn lesbar) und
     laufender Umwandlung.
   - Punkt: wartende Downloads, neue Versionen und Folgen in einem alten Audioformat
     (orange) oder blockierte Downloads (rot).
@@ -268,7 +273,8 @@ Die nötigen Apache-Module aktivieren und neu laden:
 Backup enthält Datenbank, Einstellungen und Sender, ist klein und in Sekunden fertig. Fehlen
 nach einer Wiederherstellung Folgen, lädt die App sie beim Start erneut herunter. Folgen,
 die der Feed nicht mehr anbietet, sind dann verloren; wer sie behalten will, kopiert
-`data/media/` selbst auf ein anderes System.
+`data/media/` selbst auf ein anderes System. Das gilt auch für selbst hochgeladene Dateien:
+Die App kann sie nicht neu herunterladen, deshalb die Originale behalten.
 
 Das Skript behält die 7 neuesten Backups, das letzte vor einem Update bleibt immer. Vor jedem
 Backup und Update räumt es zuerst auf und löscht dabei auch alte Images der App. Passt ein Backup nicht mehr auf die Festplatte,
@@ -293,7 +299,7 @@ liegt nur kurz in `data/tmp/`. `ffmpeg` wandelt sie um (`libmp3lame`, feste Bitr
 Kanäle aus **Einstellungen → Audioformat**, 44100 Hz, Standard 96 kBit/s mono); danach
 löscht die App das Original. Nur die MP3-Datei bleibt unter
 `data/media/<Sender-ID>/<Folgen-ID>.mp3`. Eine Änderung von Bitrate oder Kanälen gilt für
-neue Downloads; die Einstellungen zeigen, wie viele vorhandene Folgen noch ein anderes
+neue Downloads. Cover- und Kapitelbilder speichert die App nicht. Die Einstellungen zeigen, wie viele vorhandene Folgen noch ein anderes
 Format haben, und bieten an, sie umzuwandeln. Fehlt dabei eine Datei, lädt die App das
 Original erneut herunter.
 

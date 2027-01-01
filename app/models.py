@@ -57,6 +57,11 @@ class Station(Base):
         uselist=False,
     )
 
+    @property
+    def own_files(self) -> bool:
+        """A station without a feed: the operator uploads its episodes (ADR 0032)."""
+        return not self.feed_url and not self.is_mix
+
 
 class Episode(Base):
     __tablename__ = "episodes"

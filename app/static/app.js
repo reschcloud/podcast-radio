@@ -18,7 +18,9 @@
       Object.keys(params).forEach(function (name) {
         text = text.replace(
           new RegExp("\\{" + name + "\\}", "g"),
-          String(params[name])
+          function () {
+            return String(params[name]);
+          }
         );
       });
     }
@@ -550,6 +552,148 @@
     return box;
   };
 
+  // ------------------------------------------------------------ upload of own files
+  // Files go to the server one after the other in parts of 1 MB (ADR 0032): this works
+  // behind reverse proxies with a small body limit and continues after a short dropout.
+  var uploadForm = document.getElementById("upload-form");
+  if (uploadForm && window.fetch) {
+    var PART_BYTES = 1024 * 1024;
+    var UPLOAD_TRIES = 5;
+    var uploadProgress = document.getElementById("upload-progress");
+    var uploadErrors = document.getElementById("upload-errors");
+    var uploading = false;
+    window.addEventListener("beforeunload", function (event) {
+      if (!uploading) return;
+      event.preventDefault();
+      event.returnValue = "";
+    });
+    var newUploadId = function () {
+      // crypto.randomUUID() needs HTTPS; this works over plain HTTP too.
+      var bytes = window.crypto.getRandomValues(new Uint8Array(16));
+      return Array.prototype.map
+        .call(bytes, function (byte) {
+          return ("0" + byte.toString(16)).slice(-2);
+        })
+        .join("");
+    };
+    var uploadFile = function (file, onProgress) {
+      var id = newUploadId();
+      var csrf = uploadForm.querySelector('input[name="_csrf"]').value;
+      var failures = 0;
+      var fail = function (message) {
+        var error = new Error(message);
+        error.final = true;
+        throw error;
+      };
+      var sendFrom = function (offset) {
+        onProgress(offset);
+        var query = new URLSearchParams();
+        query.set("upload", id);
+        query.set("name", file.name);
+        query.set("offset", String(offset));
+        query.set("total", String(file.size));
+        return fetch(uploadForm.getAttribute("data-url") + "?" + query.toString(), {
+          method: "POST",
+          body: file.slice(offset, offset + PART_BYTES),
+          credentials: "same-origin",
+          headers: {
+            Accept: "application/json",
+            "Content-Type": "application/octet-stream",
+            "X-CSRF-Token": csrf,
+          },
+        })
+          .then(function (response) {
+            // The session has ended: the server sent the sign-in page.
+            if (response.redirected) fail(tr("Your session has ended. Sign in again."));
+            if (response.status >= 500 && response.status !== 507) throw new Error("server");
+            return response.json().catch(function () {
+              fail(tr("The upload failed."));
+            });
+          })
+          .then(
+            function (data) {
+              if (data.ok && data.complete) {
+                onProgress(file.size);
+                return null;
+              }
+              if (data.ok) {
+                failures = 0;
+                return sendFrom(data.received);
+              }
+              if (typeof data.received === "number" && failures < UPLOAD_TRIES) {
+                failures += 1;
+                return sendFrom(data.received);
+              }
+              return fail(data.message || tr("The upload failed."));
+            },
+            function (error) {
+              failures += 1;
+              if (error.final) throw error;
+              if (failures >= UPLOAD_TRIES) fail(tr("The upload failed."));
+              return new Promise(function (resolve) {
+                window.setTimeout(resolve, 1000 * failures);
+              }).then(function () {
+                return sendFrom(offset);
+              });
+            }
+          );
+      };
+      if (!file.size) return Promise.reject(new Error(tr("The file is empty.")));
+      return sendFrom(0);
+    };
+    uploadForm.addEventListener("submit", function (event) {
+      event.preventDefault();
+      var input = document.getElementById("upload_files");
+      var button = uploadForm.querySelector('button[type="submit"]');
+      var files = Array.prototype.slice.call(input.files || []);
+      if (!files.length || uploading) return;
+      var failed = 0;
+      uploading = true;
+      button.disabled = true;
+      input.disabled = true;
+      uploadErrors.textContent = "";
+      uploadErrors.hidden = true;
+      var next = function (index) {
+        if (index >= files.length) return Promise.resolve();
+        var file = files[index];
+        return uploadFile(file, function (sent) {
+          var percent = file.size ? Math.floor((sent * 100) / file.size) : 0;
+          applyProgress(uploadProgress, {
+            percent: percent,
+            description: tr("Uploading file {n} of {total}: {name} ({percent} %)", {
+              n: index + 1,
+              total: files.length,
+              percent: percent,
+              name: file.name,
+            }),
+          });
+        })
+          .catch(function (error) {
+            failed += 1;
+            var item = document.createElement("li");
+            item.textContent = file.name + ": " + error.message;
+            uploadErrors.appendChild(item);
+            uploadErrors.hidden = false;
+          })
+          .then(function () {
+            return next(index + 1);
+          });
+      };
+      next(0).then(function () {
+        uploading = false;
+        // The page shows the new episodes and follows the conversion.
+        if (!failed) {
+          window.location.reload();
+          return;
+        }
+        applyProgress(uploadProgress, null);
+        button.disabled = false;
+        input.disabled = false;
+        input.value = "";
+      });
+    });
+  }
+
   // ------------------------------------------------------------ station status
   // Refresh the station page automatically; reload when the episode counts or the last
   // refresh change, unless the operator is editing the form.
@@ -578,6 +722,19 @@
           return;
         }
       }
+    };
+    var setupBox = document.getElementById("station-setup");
+    var applySetup = function (setup) {
+      if (!setupBox) return;
+      setupBox.hidden = !setup;
+      if (!setup) return;
+      setup.steps.forEach(function (step) {
+        var item = setupBox.querySelector('[data-step="' + step.key + '"]');
+        if (!item) return;
+        item.setAttribute("data-state", step.state);
+        item.querySelector("[data-step-state]").textContent = step.state_label;
+        item.querySelector("[data-step-detail]").textContent = step.detail;
+      });
     };
     var poll = function () {
       if (formDirty) return;
@@ -608,8 +765,9 @@
           var info = data.progress_info || null;
           applyProgress(progress, info);
           episodeProgress(info);
-          // Poll faster while a download runs, so the progress moves.
-          if (info || data.downloading > 0) window.setTimeout(poll, 2000);
+          applySetup(data.setup || null);
+          // Poll faster while a download or the setup runs, so the progress moves.
+          if (info || data.setup || data.downloading > 0) window.setTimeout(poll, 2000);
           else if (data.pending > 0) window.setTimeout(poll, 5000);
           else window.setTimeout(poll, 10000);
         })
@@ -690,6 +848,7 @@
               refreshed: station.last_refresh_at || "",
               enabled: Boolean(station.enabled),
               progress: station.progress || null,
+              setup: station.setup || "",
             };
           });
           if (listSnapshot(items) !== listKnown) {
@@ -705,9 +864,14 @@
               row.querySelector("[data-station-progress]"),
               station.progress || null
             );
+            var setupLine = row.querySelector("[data-station-setup]");
+            if (setupLine) {
+              setupLine.textContent = station.setup;
+              setupLine.hidden = !station.setup;
+            }
           });
           var anyProgress = items.some(function (station) {
-            return Boolean(station.progress);
+            return Boolean(station.progress || station.setup);
           });
           window.setTimeout(pollList, anyProgress ? 2000 : 5000);
         })

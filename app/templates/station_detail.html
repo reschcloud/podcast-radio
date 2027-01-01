@@ -14,6 +14,46 @@
     <div class="flash flash-error" role="alert">{{ t("Check the marked fields.") }}</div>
   {% endif %}
 
+  {% if station.setup %}
+    <section class="card" id="station-setup" aria-labelledby="h-setup">
+      <h2 class="card-title" id="h-setup">{{ t("Setup") }}</h2>
+      <ol class="setup-steps">
+        {% for step in station.setup.steps %}
+          <li data-step="{{ step.key }}" data-state="{{ step.state }}">
+            <span><strong>{{ step.label }}</strong> <span class="sr-only" data-step-state>{{ step.state_label }}</span></span>
+            <span class="muted" data-step-detail>{{ step.detail }}</span>
+          </li>
+        {% endfor %}
+      </ol>
+    </section>
+  {% endif %}
+
+  {% if station.own_files %}
+    <section class="card" aria-labelledby="h-upload">
+      <h2 class="card-title" id="h-upload">{{ t("Upload audio files") }}</h2>
+      <form class="form" id="upload-form" data-url="{{ root }}/admin/stations/{{ station.id }}/upload">
+        <input type="hidden" name="_csrf" value="{{ csrf }}">
+        <div class="field">
+          <label for="upload_files">{{ t("Audio files") }}</label>
+          <input id="upload_files" type="file" multiple required aria-describedby="hint-upload"
+                 accept="audio/*,.mp3,.m4a,.m4b,.mp4,.aac,.ogg,.oga,.opus,.flac,.wav,.wma,.mka,.webm">
+          <p class="hint" id="hint-upload">{{ t("The file name becomes the title of the episode. The app converts each file to MP3 and deletes the original on the server. Keep your own copy: backups do not contain episodes.") }}</p>
+        </div>
+        <div class="form-actions">
+          <button type="submit" class="btn">{{ t("Upload") }}</button>
+        </div>
+        <div class="download-progress" id="upload-progress" hidden>
+          <progress max="100" data-progress-bar></progress>
+          <span class="download-progress-text muted" data-progress-text role="status"></span>
+        </div>
+        <ul class="upload-errors error-text" id="upload-errors" role="alert" hidden></ul>
+      </form>
+      {% if not station.enabled %}
+        <p class="hint">{{ t("The station is off. The app converts uploaded files after you switch it on.") }}</p>
+      {% endif %}
+    </section>
+  {% endif %}
+
   <section class="card">
     <form method="post" action="{{ root }}/admin/stations/{{ station.id }}/edit" class="form">
       <input type="hidden" name="_csrf" value="{{ csrf }}">
@@ -23,6 +63,7 @@
                {% if errors.title %}aria-invalid="true" aria-describedby="err-title"{% endif %}>
         {% if errors.title %}<p class="field-error" id="err-title">{{ errors.title }}</p>{% endif %}
       </div>
+      {% if not station.own_files %}
       <div class="field">
         <label for="feed_url">{{ t("Feed URL") }}</label>
         <div class="input-row">
@@ -34,6 +75,7 @@
         {% if errors.feed_url %}<p class="field-error" id="err-feed">{{ errors.feed_url }}</p>{% endif %}
         <p class="hint test-result" id="feed-url-result" role="status" aria-live="polite" hidden></p>
       </div>
+      {% endif %}
       <div class="field">
         <label for="slug">{{ t("Short name (in the stream address)") }}</label>
         <input id="slug" name="slug" type="text" value="{{ form.slug }}" maxlength="60"
@@ -47,7 +89,7 @@
         <span class="switch-track" aria-hidden="true"></span>
         <span>{{ t("Station is on") }}</span>
       </label>
-      {% if prune_enabled %}
+      {% if prune_enabled and not station.own_files %}
         <label class="switch">
           <input type="checkbox" name="prune_on_low_storage" value="1" {% if form.prune_on_low_storage %}checked{% endif %}>
           <span class="switch-track" aria-hidden="true"></span>
@@ -75,17 +117,21 @@
           <span class="download-progress-text muted" data-progress-text>{{ download_progress.description if download_progress else '' }}</span>
         </div>
       </dd>
-      <dt>{{ t("Last refresh") }}</dt><dd>{{ station.last_refresh_at|dt }} ({{ station.last_refresh_at|ago }})</dd>
+      {% if not station.own_files %}
+        <dt>{{ t("Last refresh") }}</dt><dd>{{ station.last_refresh_at|dt }} ({{ station.last_refresh_at|ago }})</dd>
+      {% endif %}
     </dl>
     {% if station.last_error %}
       <div class="flash flash-error">{{ station.last_error }}</div>
     {% endif %}
     <div class="action-row">
+      {% if not station.own_files %}
       <form method="post" action="{{ root }}/admin/stations/{{ station.id }}/refresh" class="inline-form">
         <input type="hidden" name="_csrf" value="{{ csrf }}">
         <button type="submit" class="btn" data-busy-text="{{ t('Reading the feed…') }}">{{ mdi("refresh") }} {{ t("Refresh now") }}</button>
       </form>
-      {% if station.failed > 0 %}
+      {% endif %}
+      {% if station.failed > 0 and not station.own_files %}
         <form method="post" action="{{ root }}/admin/stations/{{ station.id }}/retry" class="inline-form">
           <input type="hidden" name="_csrf" value="{{ csrf }}">
           <button type="submit" class="btn-ghost">{{ mdi("refresh") }} {{ t("Retry failed downloads") }}</button>
@@ -105,10 +151,11 @@
         <thead>
           <tr>
             <th>{{ t("Title") }}</th>
-            <th>{{ t("Published") }}</th>
+            <th>{{ t("Uploaded") if station.own_files else t("Published") }}</th>
             <th>{{ t("Duration") }}</th>
             <th>{{ t("Size") }}</th>
             <th>{{ t("Status") }}</th>
+            {% if station.own_files %}<th><span class="sr-only">{{ t("Delete") }}</span></th>{% endif %}
           </tr>
         </thead>
         <tbody>
@@ -129,7 +176,7 @@
                   </div>
                 {% endif %}
               </td>
-              <td class="nowrap">{{ episode.published_at|date }}</td>
+              <td class="nowrap">{{ (episode.created_at if station.own_files else episode.published_at)|date }}</td>
               <td class="nowrap">{{ episode.duration_seconds|duration }}</td>
               <td class="nowrap">{{ episode.size_bytes|bytes }}</td>
               <td class="nowrap">
@@ -137,6 +184,14 @@
                   <span class="dot"></span>{{ episode.status|status_label }}
                 </span>
               </td>
+              {% if station.own_files %}
+                <td class="nowrap">
+                  <form method="post" action="{{ root }}/admin/stations/{{ station.id }}/episodes/{{ episode.id }}/delete" class="inline-form">
+                    <input type="hidden" name="_csrf" value="{{ csrf }}">
+                    <button type="submit" class="icon-btn" aria-label="{{ t('Delete episode') }}: {{ episode.title }}" title="{{ t('Delete episode') }}">{{ mdi("delete") }}</button>
+                  </form>
+                </td>
+              {% endif %}
             </tr>
           {% endfor %}
         </tbody>
@@ -144,7 +199,7 @@
     </div>
   {% else %}
     <div class="card empty-state">
-      <p>{{ t("No episodes yet. The app reads the feed in the background; episodes appear here automatically.") }}</p>
+      <p>{% if station.own_files %}{{ t("No episodes yet. Upload audio files to this station.") }}{% else %}{{ t("No episodes yet. The app reads the feed in the background; episodes appear here automatically.") }}{% endif %}</p>
     </div>
   {% endif %}
 {% endblock %}

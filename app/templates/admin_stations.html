@@ -31,6 +31,7 @@
             <div class="station-title-line">
               <a class="station-link" href="{{ root }}/admin/stations/{{ station.id }}">{{ station.title }}</a>
             </div>
+            {% if station.description %}<p class="station-description muted">{{ station.description|striptags }}</p>{% endif %}
             <div class="station-stats">
               <span class="badge" data-tone="{{ 'ok' if station.ready else 'muted' }}">{{ mdi("check", 14) }} {{ t("{ready} ready", ready=station.ready) }}</span>
               {% if station.pending > 0 %}
@@ -39,8 +40,20 @@
               {% if station.failed > 0 %}
                 <span class="badge" data-tone="error">{{ mdi("alert", 14) }} {{ t("{failed} failed", failed=station.failed) }}</span>
               {% endif %}
-              <span class="station-refresh muted">{{ t("Last refresh: {when}", when=station.last_refresh_at|ago) }}</span>
+              {% if not station.own_files %}
+                <span class="station-refresh muted">{{ t("Last refresh: {when}", when=station.last_refresh_at|ago) }}</span>
+              {% endif %}
             </div>
+            <ul class="station-info muted">
+              <li>{{ t("Own files") if station.own_files else station.feed_host }}</li>
+              {% if station.ready %}
+                <li>{{ t("Playing time: {duration}", duration=station.duration|duration) }}</li>
+                <li>{{ station.size|bytes }}</li>
+              {% endif %}
+              {% if station.latest %}<li>{{ t("Newest episode: {date}", date=station.latest|date) }}</li>{% endif %}
+              <li><code>{{ root }}/stream/{{ station.slug }}.mp3</code></li>
+            </ul>
+            <p class="muted" data-station-setup {% if not (station.setup and station.setup.summary) %}hidden{% endif %}>{{ station.setup.summary if station.setup else '' }}</p>
             <div class="station-progress" data-station-progress {% if not station.progress %}hidden{% endif %}>
               <progress max="100" data-progress-bar
                         aria-label="{{ station.progress.description if station.progress else '' }}"

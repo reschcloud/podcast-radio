@@ -26,6 +26,31 @@ RATE_STALE_SECONDS = 5.0
 _lock = threading.Lock()
 _download: dict | None = None
 _streams: Counter[str] = Counter()
+# Feed reads that run now: station ID -> episodes found so far (None = no answer yet).
+_feeds: dict[int, int | None] = {}
+
+
+# ------------------------------------------------------------------ feed reads
+def feed_started(station_id: int) -> None:
+    with _lock:
+        _feeds[station_id] = None
+
+
+def feed_progress(station_id: int, episodes: int) -> None:
+    with _lock:
+        if station_id in _feeds:
+            _feeds[station_id] = episodes
+
+
+def feed_finished(station_id: int) -> None:
+    with _lock:
+        _feeds.pop(station_id, None)
+
+
+def feed_read(station_id: int) -> tuple[bool, int | None]:
+    """(running, episodes found so far) for the feed of a station."""
+    with _lock:
+        return station_id in _feeds, _feeds.get(station_id)
 
 
 # ------------------------------------------------------------------ downloads

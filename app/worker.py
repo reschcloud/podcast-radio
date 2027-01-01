@@ -123,7 +123,9 @@ class Worker:
                 1, appsettings.get_int(db, "refresh_minutes", settings.refresh_minutes)
             )
             stations = db.scalars(
-                select(Station).where(Station.enabled.is_(True), Station.is_mix.is_(False))
+                select(Station).where(
+                    Station.enabled.is_(True), Station.is_mix.is_(False), Station.feed_url != ""
+                )
             ).all()
             for station in stations:
                 last = as_utc(station.last_refresh_at)
