@@ -6,6 +6,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 
 from sqlalchemy import (
+    BigInteger,
     Boolean,
     DateTime,
     Float,
@@ -86,6 +87,8 @@ class Episode(Base):
     # Automatic retries after temporary download errors (ADR 0018).
     attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     next_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Bytes this episode needs above the reserve; set when it did not fit (ADR 0035).
+    needed_bytes: Mapped[int | None] = mapped_column(BigInteger)
     # Format of the stored normalized file; None on episodes from older versions.
     bitrate_kbps: Mapped[int | None] = mapped_column(Integer)
     channels: Mapped[int | None] = mapped_column(Integer)

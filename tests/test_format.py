@@ -8,7 +8,7 @@ from pathlib import Path
 from app import appsettings, feeds
 from app.db import SessionLocal
 from app.models import Episode, Station
-from tests.test_web import _csrf, _login
+from tests.test_web import _csrf, _login, _settings_form
 
 
 def _station_episode(
@@ -60,10 +60,9 @@ def test_audio_format_settings_in_gui(client):
     assert 'name="bitrate"' in page.text
     assert 'name="channels"' in page.text
     assert 'value="64"' in page.text  # seeded from PODCAST_RADIO_BITRATE=64k
-    token = _csrf(page.text)
     saved = client.post(
-        "/admin/settings/format",
-        data={"_csrf": token, "bitrate": "128", "channels": "2"},
+        "/admin/settings",
+        data=_settings_form(client, bitrate="128", channels="2"),
         follow_redirects=False,
     )
     assert saved.status_code == 303
@@ -74,11 +73,11 @@ def test_audio_format_settings_in_gui(client):
     assert '<option value="2" selected>' in page.text
 
     invalid = client.post(
-        "/admin/settings/format",
-        data={"_csrf": _csrf(page.text), "bitrate": "500", "channels": "3"},
+        "/admin/settings",
+        data=_settings_form(client, bitrate="500", channels="3"),
         follow_redirects=False,
     )
-    assert invalid.status_code == 303
+    assert invalid.status_code == 400
     with SessionLocal() as db:
         assert appsettings.audio_format(db) == appsettings.AudioFormat(128, 2)
 
@@ -350,7 +349,9 @@ def test_reconcile_media_after_restore_without_media(isolated):
     gone_station.mkdir()
     (gone_station / "1.mp3").write_bytes(b"old")
 
-    assert feeds.reconcile_media(settings) == (1, 2)
+    # The folder of an unknown station can hold uploads: it is moved, not deleted (ADR 0036).
+    assert feeds.reconcile_media(settings) == (1, 1)
+    assert (settings.media_dir / feeds.UNASSIGNED / "4242" / "1.mp3").exists()
 
     assert kept_path.is_file()
     assert not orphan.exists()

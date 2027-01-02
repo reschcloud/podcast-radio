@@ -11,10 +11,10 @@ import httpx
 import pytest
 from sqlalchemy import select, text
 
-from app import feeds
+from app import activity, appsettings, feeds, notify, playback
 from app.config import get_settings
 from app.db import SessionLocal
-from app.models import Episode, Station
+from app.models import Episode, Event, Station, StationState
 from tests.test_web import _csrf, _login
 
 BASE = datetime(2026, 1, 1, tzinfo=UTC)
@@ -242,3 +242,251 @@ def test_migration_keeps_the_global_switch(isolated, value, expected):
     command.upgrade(cfg, "head")
     with SessionLocal() as db:
         assert db.get(Station, station_id).prune_on_low_storage is expected
+
+
+# ---------------------------------------------------------------- ADR 0035
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    """Worker time that tests can move; returns the function that moves it."""
+    now = [datetime(2026, 6, 1, tzinfo=UTC)]
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return now[0]
+
+    monkeypatch.setattr(feeds, "utcnow", lambda: now[0])
+    monkeypatch.setattr(notify, "datetime", Clock)
+
+    def move(**delta) -> None:
+        now[0] += timedelta(**delta)
+
+    return move
+
+
+@pytest.fixture
+def sent(monkeypatch, isolated):
+    with SessionLocal() as db:
+        appsettings.set_setting(db, "telegram_bot_token", "1:test")
+        appsettings.set_setting(db, "telegram_chat_id", "1")
+        db.commit()
+    messages: list[str] = []
+    monkeypatch.setattr(notify, "_send_after", 0.0)
+    monkeypatch.setattr(notify, "send_telegram", lambda text, **k: not messages.append(text))
+    return messages
+
+
+def _server(monkeypatch, size: int, *, length: bool = True) -> list[str]:
+    requests: list[str] = []
+
+    def answer(request):
+        requests.append(request.url.path)
+        content = b"a" * size
+        return httpx.Response(200, content=content if length else iter([content]))
+
+    monkeypatch.setattr(
+        feeds, "http_client", lambda: httpx.Client(transport=httpx.MockTransport(answer))
+    )
+    monkeypatch.setattr(feeds, "_transcode", _convert)
+    return requests
+
+
+def _ticks(clock, hours: int) -> None:
+    for _ in range(hours * 12):
+        feeds.log_storage_state(feeds.storage_info(), get_settings())
+        feeds.process_pending()
+        clock(minutes=5)
+
+
+def _events(kind: str) -> int:
+    with SessionLocal() as db:
+        return len(list(db.scalars(select(Event).where(Event.kind == kind))))
+
+
+def test_episodes_that_do_not_fit_are_requested_and_reported_once(disk, clock, sent, monkeypatch):
+    requests = _server(monkeypatch, 500)
+    x = _station("x", [], release=False)
+    for age in (1, 2, 3):
+        _pending(x, age)
+    disk.other = 7500  # 500 bytes above the reserve, each episode needs 1000
+    _ticks(clock, 48)
+    assert len(requests) == 3
+    assert len(sent) == 1 and "pending 3" in sent[0] and "Not enough storage" in sent[0]
+    assert _events("episode_no_room") == 1 and _events("storage_low") == 0
+    # Room for all: the app downloads them by itself.
+    disk.other = 0
+    _ticks(clock, 1)
+    with SessionLocal() as db:
+        assert {e.status for e in db.scalars(select(Episode))} == {"ready"}
+        assert {e.needed_bytes for e in db.scalars(select(Episode))} == {None}
+    assert len(sent) == 1
+
+
+@pytest.mark.parametrize("release", [False, True])
+def test_full_disk_is_reported_once(disk, clock, sent, monkeypatch, release):
+    requests = _server(monkeypatch, 100)
+    x = _station("x", [1, 2, 3, 4, 5], release=release)
+    _pending(x, 50)
+    disk.other = 9000
+    _ticks(clock, 48)
+    assert requests == [] and len(sent) == 1
+    assert _events("storage_low") == 1
+    # Around the limit nothing new is reported; after a real end it is.
+    for other in (7500, 7501) * 20:
+        disk.other = other
+        feeds.log_storage_state(feeds.storage_info(), get_settings())
+    assert _events("storage_low") == 1 and _events("storage_ok") == 0
+    disk.other = 5000
+    _ticks(clock, 2)
+    assert _events("storage_ok") == 1
+    _pending(x, 60)
+    disk.other = 9000
+    _ticks(clock, 2)
+    assert len(sent) == 2
+
+
+def test_unknown_size_is_not_downloaded_again_and_again(disk, clock, sent, monkeypatch):
+    requests = _server(monkeypatch, 400, length=False)
+    x = _station("x", [], release=False)
+    episode_id = _pending(x, 1)
+    disk.other = 7700  # 300 bytes above the reserve, the MP3 alone needs 400
+    _ticks(clock, 48)
+    assert len(requests) == 1 and len(sent) == 1
+    with SessionLocal() as db:
+        episode = db.get(Episode, episode_id)
+        assert episode.status == "pending" and episode.needed_bytes == 800
+
+
+def test_playing_episode_is_not_deleted(disk):
+    x = _station("x", [1, 2, 3, 4, 5, 6], release=True)
+    with SessionLocal() as db:
+        first = db.scalar(select(Episode.id).where(Episode.guid == "1"))
+        db.add(StationState(station_id=x, playlist_json=f"[{first}]", position=0))
+        db.commit()
+    disk.other = 8000 - 600
+    activity._listening[x] = [1, 0.0, 0.0]
+    try:
+        assert playback.playing_ids([x]) == {first}
+        assert feeds.make_room(100, x, _day(50))
+    finally:
+        activity._listening.clear()
+    assert _deleted() == ["x2"]
+
+
+def test_conversion_waits_for_room(disk, monkeypatch):
+    _station("x", [1, 2, 3], release=False)
+    with SessionLocal() as db:
+        for episode in db.scalars(select(Episode)):
+            episode.reencode = True
+        db.commit()
+    runs = []
+
+    def low(*args, **kwargs):
+        runs.append(1)
+        raise feeds.StorageLowError("storage low")
+
+    monkeypatch.setattr(feeds, "_transcode", low)
+    disk.other = 7600  # 100 bytes above the reserve; one second of audio needs 8000
+    assert feeds.process_reencode(limit=1) == 0 and runs == []
+    monkeypatch.setattr(feeds, "reserve_bytes", lambda info: -100000)
+    assert feeds.process_reencode(limit=1) == 0 and len(runs) == 1
+
+
+# ---------------------------------------------------------------- feeds and uploads
+
+
+def _refresh(station_id: int, guids: list[str], query: str = "") -> int:
+    items = "".join(
+        f"<item><title>{guid}</title><guid>{guid}</guid>"
+        f'<enclosure url="https://example.org/{guid}.mp3{query}" type="audio/mpeg"/></item>'
+        for guid in guids
+    )
+    rss = f'<rss version="2.0"><channel><title>X</title>{items}</channel></rss>'.encode()
+    with httpx.Client(
+        transport=httpx.MockTransport(lambda request: httpx.Response(200, content=rss))
+    ) as http:
+        return feeds.refresh_station(station_id, client=http)
+
+
+def _guids() -> set[str]:
+    with SessionLocal() as db:
+        return set(db.scalars(select(Episode.guid)))
+
+
+def test_limit_keeps_the_newest_of_a_feed_without_dates(disk):
+    x = _station("x", [], release=False)
+    names = [f"e{n}" for n in range(30, 0, -1)]  # newest first
+    assert _refresh(x, names) == 20
+    assert _guids() == set(names[:20])
+    assert _refresh(x, names) == 0
+    assert _refresh(x, ["e31", *names]) == 1
+    assert _guids() == {"e31", *names[:19]}
+
+
+def test_signed_urls_do_not_restart_failed_downloads(disk):
+    x = _station("x", [], release=False)
+    _refresh(x, ["a"], "?token=1")
+    with SessionLocal() as db:
+        db.scalars(select(Episode)).one().status = "failed"
+        db.commit()
+    _refresh(x, ["a"], "?token=2")
+    with SessionLocal() as db:
+        episode = db.scalars(select(Episode)).one()
+        assert episode.status == "failed" and episode.source_url.endswith("?token=2")
+
+
+def test_uploads_survive_a_missing_media_folder_and_a_restore(disk):
+    media = get_settings().media_dir
+    with SessionLocal() as db:
+        own = Station(slug="own", title="Own", feed_url="")
+        db.add(own)
+        db.flush()
+        episode = Episode(
+            station_id=own.id,
+            guid="upload:1",
+            title="One",
+            source_url="upload:1",
+            status="ready",
+            filename="000001.mp3",
+            size_bytes=1,
+            duration_seconds=1.0,
+        )
+        db.add(episode)
+        db.commit()
+        own_id, episode_id = own.id, episode.id
+    feeds.reconcile_media()
+    with SessionLocal() as db:
+        assert db.get(Episode, episode_id).status == "failed"
+    # The files are back, with one that the restored database does not know.
+    for folder in (media / str(own_id), media / "999"):
+        folder.mkdir(parents=True)
+        (folder / "000001.mp3").write_bytes(b"x")
+        (folder / "000077.mp3").write_bytes(b"x")
+    feeds.reconcile_media()
+    with SessionLocal() as db:
+        assert db.get(Episode, episode_id).status == "ready"
+    assert (media / str(own_id) / "000001.mp3").exists()
+    aside = media / feeds.UNASSIGNED
+    assert (aside / str(own_id) / "000077.mp3").exists()
+    assert (aside / "999" / "000001.mp3").exists() and not (media / "999").exists()
+
+
+def test_reused_id_does_not_get_the_file_of_a_deleted_episode(disk, monkeypatch):
+    _server(monkeypatch, 100)
+    x = _station("x", [], release=False)
+    episode_id = _pending(x, 1)
+
+    def replace(source, destination, *args, **kwargs):
+        destination.write_bytes(b"old")
+        with SessionLocal() as db:
+            db.delete(db.get(Episode, episode_id))
+            db.commit()
+        assert _pending(x, 2) == episode_id
+
+    monkeypatch.setattr(feeds, "_transcode", replace)
+    assert not feeds.download_episode(episode_id)
+    with SessionLocal() as db:
+        episode = db.get(Episode, episode_id)
+        assert episode.status == "pending" and episode.filename is None

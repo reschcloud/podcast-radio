@@ -5,10 +5,12 @@
 
 from __future__ import annotations
 
+import os
 import re
 import shutil
 import struct
 import subprocess
+import time
 
 import httpx
 import pytest
@@ -116,14 +118,23 @@ def test_upload_in_parts_convert_and_delete(client, tmp_path):
 
 
 @needs_ffmpeg
-def test_unusable_upload_fails_and_is_removed(client):
+def test_unusable_upload_fails_and_keeps_the_original(client):
     station_id, token = _own_station(client)
     assert _send(client, station_id, token, b"this is no audio file").json()["complete"]
     feeds.process_pending()
     with SessionLocal() as db:
         episode = db.scalars(select(Episode)).one()
         assert episode.status == "failed"
-        assert not feeds.upload_path(station_id, episode.source_url).exists()
+        source = feeds.upload_path(station_id, episode.source_url)
+    # The app cannot tell a bad file from a fault of the system: only the operator deletes it.
+    assert source.exists()
+    feeds.reconcile_media()
+    assert source.exists()
+    page = client.get(f"/admin/stations/{station_id}").text
+    assert "Convert failed files again" in page
+    client.post(f"/admin/stations/{station_id}/retry", data={"_csrf": token, "what": "failed"})
+    with SessionLocal() as db:
+        assert db.scalars(select(Episode)).one().status == "pending"
 
 
 @needs_ffmpeg
@@ -276,3 +287,51 @@ def test_cover_and_chapter_images_are_not_stored(isolated, tmp_path):
     feeds._transcode(source, target, settings, audio_format=appsettings.AudioFormat(64, 1))
     result = target.read_bytes()
     assert b"PICTURE" not in result and b"APIC" not in result
+
+
+def test_unusable_and_unassigned_files_are_deleted_after_a_week(isolated):
+    settings = get_settings()
+    settings.ensure_dirs()
+    with SessionLocal() as db:
+        station = Station(slug="own", title="Own", feed_url="")
+        db.add(station)
+        db.flush()
+        for name, status, filename in (
+            ("old", "failed", None),
+            ("new", "failed", None),
+            ("waiting", "pending", None),
+            ("lost", "failed", "000009.mp3"),
+        ):
+            url = f"upload:{name}"
+            db.add(
+                Episode(
+                    station_id=station.id,
+                    guid=url,
+                    title=name,
+                    source_url=url,
+                    status=status,
+                    filename=filename,
+                )
+            )
+        db.commit()
+        station_id = station.id
+    folder = settings.media_dir / str(station_id)
+    aside = settings.media_dir / feeds.UNASSIGNED / "9"
+    folder.mkdir(parents=True)
+    aside.mkdir(parents=True)
+    week = time.time() - (feeds.KEEP_UNUSABLE_DAYS * 86400 + 60)
+    for path, old in (
+        (folder / "old.upload", True),
+        (folder / "new.upload", False),
+        (folder / "waiting.upload", True),
+        (aside / "000001.mp3", True),
+    ):
+        path.write_bytes(b"x")
+        if old:
+            os.utime(path, (week, week))
+    assert uploads.delete_unusable(settings) == 2
+    with SessionLocal() as db:
+        assert set(db.scalars(select(Episode.title))) == {"new", "waiting", "lost"}
+    assert {p.name for p in folder.iterdir()} == {"new.upload", "waiting.upload"}
+    assert not (settings.media_dir / feeds.UNASSIGNED).exists()
+    assert uploads.delete_unusable(settings) == 0

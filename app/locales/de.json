@@ -165,7 +165,6 @@
   "Sending…": "Wird gesendet…",
   "Enter both a Telegram bot token and chat ID, or leave both empty.": "Telegram-Bot-Token und Chat-ID zusammen eingeben oder beide Felder leer lassen.",
   "Telegram token or chat ID is too long.": "Telegram-Token oder Chat-ID ist zu lang.",
-  "Telegram notifications are off.": "Telegram-Benachrichtigungen sind ausgeschaltet.",
   "Enter a Telegram bot token and chat ID first.": "Zuerst Telegram-Bot-Token und Chat-ID eingeben.",
   "Test message sent. Look in Telegram.": "Testnachricht gesendet. In Telegram nachsehen.",
   "Telegram did not accept the message. Check the token and chat ID.": "Telegram hat die Nachricht nicht angenommen. Token und Chat-ID prüfen.",
@@ -328,5 +327,9 @@
   "Storage for these episodes (MB)": "Speicherplatz für diese Folgen (MB)",
   "While the switch is on, normal downloads keep this storage free in addition to the reserve.": "Ist der Schalter ein, lassen normale Downloads diesen Speicherplatz zusätzlich zur Reserve frei.",
   "Loaded for listeners. The app deletes the file after it has played.": "Für Hörer geladen. Die App löscht die Datei nach dem Abspielen.",
-  "Loads while somebody listens.": "Wird beim Hören geladen."
+  "Loads while somebody listens.": "Wird beim Hören geladen.",
+  "The app deletes this file {n} days after the failed conversion.": "Die App löscht diese Datei {n} Tage nach der fehlgeschlagenen Umwandlung.",
+  "Convert failed files again": "Fehlgeschlagene Dateien erneut umwandeln",
+  "Not enough storage for {title} ({station}).": "Nicht genug Speicherplatz für {title} ({station}).",
+  "The episode needs {needed} MB, {room} MB are available above the reserve.": "Die Folge braucht {needed} MB, über der Reserve sind {room} MB verfügbar."
 }

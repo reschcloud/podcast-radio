@@ -47,6 +47,7 @@ def client(isolated):
     from app.web import auth
 
     auth._attempts.clear()
+    auth._locked_logged.clear()
     with TestClient(app) as test_client:
         yield test_client
     auth._attempts.clear()

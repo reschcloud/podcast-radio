@@ -69,7 +69,7 @@ def test_feed_failure_notifies(isolated, monkeypatch):
     calls: list[tuple[str, str]] = []
     monkeypatch.setattr(
         feeds.notify,
-        "notify_disruption",
+        "condition_started",
         lambda key, message: calls.append((key, message)),
     )
     with SessionLocal() as db:
@@ -84,6 +84,9 @@ def test_feed_failure_notifies(isolated, monkeypatch):
     monkeypatch.setattr(feeds, "fetch_feed", fail)
     import pytest
 
+    with pytest.raises(feeds.FeedError):
+        feeds.refresh_station(station_id)
+    assert calls == []  # one failure is often a short fault
     with pytest.raises(feeds.FeedError):
         feeds.refresh_station(station_id)
     assert calls == [("feed:1", "Feed refresh failed for Broken: network down")]
@@ -113,8 +116,62 @@ def test_feed_failure_notifies(isolated, monkeypatch):
         )
         db.commit()
     feeds.process_pending()
-    assert calls[-1][0] == "storage_low"
+    assert calls[-1][0] == "storage"
     assert "downloads paused" in calls[-1][1]
+
+
+def _age_state(minutes: int) -> None:
+    """Move all stored times back."""
+    with SessionLocal() as db:
+        state = json.loads(appsettings.get_setting(db, "notification_state", "{}"))
+        for key, value in state.items():
+            prefix = notify.OPEN if value.startswith(notify.OPEN) else ""
+            if not value.isdigit():
+                moment = datetime.fromisoformat(value.removeprefix(prefix))
+                state[key] = prefix + (moment - timedelta(minutes=minutes)).isoformat()
+        appsettings.set_setting(db, "notification_state", json.dumps(state))
+        db.commit()
+
+
+def test_condition_is_reported_once_until_it_ends(isolated, monkeypatch):
+    _configure()
+    sent: list[str] = []
+    monkeypatch.setattr(notify, "send_telegram", lambda message, **k: not sent.append(message))
+    monkeypatch.setattr(notify, "_send_after", 0.0)
+    assert notify.condition_started("storage", "low")
+    _age_state(48 * 60)
+    assert not notify.condition_started("storage", "low")
+    notify.condition_ended("storage")
+    assert notify.condition_started("storage", "low again")
+    # Back within the cooldown: no message for a condition that comes and goes.
+    notify.condition_ended("storage")
+    assert not notify.condition_started("storage", "low")
+    assert sent == ["low", "low again"]
+
+
+def test_held_back_messages_are_counted(isolated, monkeypatch):
+    _configure()
+    sent: list[str] = []
+    monkeypatch.setattr(notify, "send_telegram", lambda message, **k: not sent.append(message))
+    monkeypatch.setattr(notify, "_send_after", 0.0)
+    for name in "abc":
+        notify.notify_disruption("download:1", name)
+    _age_state(61)
+    notify.notify_disruption("download:1", "d")
+    assert sent == ["a", "d (2 more since the last message.)"]
+
+
+def test_failed_delivery_pauses_sending(isolated, monkeypatch):
+    _configure()
+    tries: list[str] = []
+    monkeypatch.setattr(notify, "send_telegram", lambda message, **k: bool(tries.append(message)))
+    monkeypatch.setattr(notify, "_send_after", 0.0)
+    for _ in range(5):
+        assert not notify.condition_started("storage", "low")
+    assert len(tries) == 1
+    notify._send_after = 0.0
+    monkeypatch.setattr(notify, "send_telegram", lambda message, **k: True)
+    assert notify.condition_started("storage", "low")  # not lost
 
 
 def test_telegram_message_formatting_and_escaping():
@@ -130,3 +187,22 @@ def test_telegram_message_formatting_and_escaping():
         "",
         "2026-12-16 13:30",
     ]
+
+
+def test_worker_error_is_reported_once_until_the_work_runs_again(isolated, monkeypatch):
+    from app import events
+    from app import worker as worker_module
+
+    started, ended, recorded = [], [], []
+    monkeypatch.setattr(notify, "condition_started", lambda key, message: started.append(key))
+    monkeypatch.setattr(notify, "condition_ended", ended.append)
+    monkeypatch.setattr(events, "record", lambda kind, *a, **k: recorded.append(kind))
+    worker = worker_module.Worker()
+    for _ in range(20):
+        worker._tick_failed(RuntimeError("x"))
+        worker._tick_ok()
+    assert recorded == ["worker_error"] and ended == []
+    for _ in range(worker_module.GOOD_TICKS):
+        worker._tick_ok()
+    worker._tick_failed(RuntimeError("x"))
+    assert ended and recorded == ["worker_error"] * 2

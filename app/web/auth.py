@@ -32,6 +32,7 @@ router = APIRouter()
 # Failed logins per client address. Only failures count, so the operator is not locked
 # out by their own successful logins; a success clears the address.
 _attempts: dict[str, deque[float]] = {}
+_locked_logged: dict[str, float] = {}
 _attempts_lock = threading.Lock()
 LIMIT = 5
 WINDOW_SECONDS = 60
@@ -62,6 +63,18 @@ def _record_failure(ip: str) -> None:
         if len(_attempts) >= MAX_TRACKED:
             _prune(now)
         _attempts.setdefault(ip, deque(maxlen=LIMIT * 2)).append(now)
+
+
+def _record_locked(ip: str) -> None:
+    """One system log entry per address and window: blocked requests must not fill the log."""
+    now = time.monotonic()
+    with _attempts_lock:
+        for known in [key for key, at in _locked_logged.items() if now - at >= WINDOW_SECONDS]:
+            del _locked_logged[known]
+        if ip in _locked_logged:
+            return
+        _locked_logged[ip] = now
+    events.record("login_locked", "warn", ip=ip)
 
 
 def _clear_failures(ip: str) -> None:
@@ -119,7 +132,7 @@ def login_submit(
     verify_csrf(request, {"_csrf": csrf_token})
     client = client_ip(request)
     if _rate_limited(client):
-        events.record("login_locked", "warn", ip=client)
+        _record_locked(client)
         error = t("Too many attempts. Wait a minute and try again.")
         return _login_page(request, next, error=error, status_code=429)
     if not password_ok(password):
@@ -145,7 +158,7 @@ def check_passkey_request(request: Request, payload: dict) -> str:
         ) from None
     client = client_ip(request)
     if _rate_limited(client):
-        events.record("login_locked", "warn", ip=client)
+        _record_locked(client)
         raise PasskeyError(t("Too many attempts. Wait a minute and try again."), 429)
     return client
 

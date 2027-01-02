@@ -76,7 +76,7 @@
       <p class="hint switch-hint">{{ t("Old episodes of this station also make room for new episodes of other stations. The 3 newest episodes always stay.") }}</p>
     {% endif %}
     <div class="form-actions">
-      <button type="submit" class="btn" data-busy-text="{{ t('Saving…') }}">{{ t("Save") }}</button>
+      <button type="submit" class="btn" data-save="{{ 'unsaved' if errors else 'new' }}" data-busy-text="{{ t('Saving…') }}">{{ t("Save") }}</button>
       <a class="btn-ghost" href="{{ root }}/admin">{{ t("Cancel") }}</a>
     </div>
   </form>

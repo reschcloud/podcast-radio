@@ -34,6 +34,22 @@ def _login(client, password: str = "password12345"):
     return response
 
 
+def _settings_form(client, **changes: str) -> dict[str, str]:
+    """All fields of the settings page with valid values."""
+    return {
+        "_csrf": _csrf(client.get("/admin/settings").text),
+        "episode_limit": "20",
+        "bitrate": "64",
+        "channels": "1",
+        "prebuffer_seconds": "30",
+        "refresh_minutes": "60",
+        "download_limit_mbps": "0",
+        "min_free_mb": "500",
+        "stream_cache_mb": "500",
+        **changes,
+    }
+
+
 def test_healthz(client):
     response = client.get("/healthz")
     assert response.status_code == 200
@@ -344,14 +360,9 @@ def test_telegram_settings_route(client):
     assert page.status_code == 200
     assert 'name="telegram_bot_token"' in page.text
     assert 'name="telegram_chat_id"' in page.text
-    token = _csrf(page.text)
     saved = client.post(
-        "/admin/settings/telegram",
-        data={
-            "_csrf": token,
-            "telegram_bot_token": "123:abc",
-            "telegram_chat_id": "42",
-        },
+        "/admin/settings",
+        data=_settings_form(client, telegram_bot_token="123:abc", telegram_chat_id="42"),
         follow_redirects=False,
     )
     assert saved.status_code == 303
@@ -360,15 +371,11 @@ def test_telegram_settings_route(client):
         assert appsettings.get_setting(db, "telegram_chat_id") == "42"
 
     invalid = client.post(
-        "/admin/settings/telegram",
-        data={
-            "_csrf": _csrf(client.get("/admin/settings").text),
-            "telegram_bot_token": "only-token",
-            "telegram_chat_id": "",
-        },
+        "/admin/settings",
+        data=_settings_form(client, telegram_bot_token="only-token", telegram_chat_id=""),
         follow_redirects=False,
     )
-    assert invalid.status_code == 303
+    assert invalid.status_code == 400
     with SessionLocal() as db:
         assert appsettings.get_setting(db, "telegram_chat_id") == "42"
 
@@ -378,12 +385,8 @@ def test_telegram_settings_route(client):
 
     # An empty token field keeps the stored token.
     kept = client.post(
-        "/admin/settings/telegram",
-        data={
-            "_csrf": _csrf(page.text),
-            "telegram_bot_token": "",
-            "telegram_chat_id": "43",
-        },
+        "/admin/settings",
+        data=_settings_form(client, telegram_bot_token="", telegram_chat_id="43"),
         follow_redirects=False,
     )
     assert kept.status_code == 303
@@ -392,13 +395,8 @@ def test_telegram_settings_route(client):
         assert appsettings.get_setting(db, "telegram_chat_id") == "43"
 
     cleared = client.post(
-        "/admin/settings/telegram",
-        data={
-            "_csrf": _csrf(client.get("/admin/settings").text),
-            "telegram_bot_token": "",
-            "telegram_chat_id": "43",
-            "telegram_off": "1",
-        },
+        "/admin/settings",
+        data=_settings_form(client, telegram_bot_token="", telegram_chat_id="43", telegram_off="1"),
         follow_redirects=False,
     )
     assert cleared.status_code == 303
@@ -422,16 +420,15 @@ def test_stream_settings_route(client):
     assert 'data-lpignore="true"' in reserve_field
     assert 'data-1p-ignore="true"' in reserve_field
     assert 'data-bwignore="true"' in reserve_field
-    token = _csrf(page.text)
     saved = client.post(
-        "/admin/settings/stream",
-        data={
-            "_csrf": token,
-            "prebuffer_seconds": "45",
-            "refresh_minutes": "30",
-            "download_limit_mbps": "0.5",
-            "min_free_mb": "250",
-        },
+        "/admin/settings",
+        data=_settings_form(
+            client,
+            prebuffer_seconds="45",
+            refresh_minutes="30",
+            download_limit_mbps="0.5",
+            min_free_mb="250",
+        ),
         follow_redirects=False,
     )
     assert saved.status_code == 303
@@ -441,17 +438,17 @@ def test_stream_settings_route(client):
         assert appsettings.get_int(db, "download_limit_kbps", 0) == 500
         assert appsettings.get_int(db, "min_free_mb", 0) == 250
     invalid = client.post(
-        "/admin/settings/stream",
-        data={
-            "_csrf": _csrf(client.get("/admin/settings").text),
-            "prebuffer_seconds": "1",
-            "refresh_minutes": "30",
-            "download_limit_mbps": "0.5",
-            "min_free_mb": "250",
-        },
+        "/admin/settings",
+        data=_settings_form(
+            client,
+            prebuffer_seconds="1",
+            refresh_minutes="30",
+            download_limit_mbps="0.5",
+            min_free_mb="250",
+        ),
         follow_redirects=False,
     )
-    assert invalid.status_code == 303
+    assert invalid.status_code == 400
     with SessionLocal() as db:
         assert appsettings.get_int(db, "prebuffer_seconds", 0) == 45
 
@@ -467,3 +464,40 @@ def test_changing_admin_password_in_env_invalidates_session(client, monkeypatch)
     assert client.get("/admin", follow_redirects=False).status_code == 303
     _login(client, password="brand-new-password-123")
     assert client.get("/admin").status_code == 200
+
+
+def test_settings_page_has_one_save_button_and_saves_all_or_nothing(client):
+    from app import appsettings
+
+    _login(client)
+    page = client.get("/admin/settings").text
+    assert page.count("data-save") == page.count(">Save</button>") == 1
+    for field in _settings_form(client):
+        assert field == "_csrf" or f'form="settings-form" name="{field}"' in page
+    wrong = _settings_form(client, episode_limit="7", bitrate="999", telegram_bot_token="1:geheim")
+    response = client.post("/admin/settings", data=wrong)
+    assert response.status_code == 400
+    # The entered values stay on the page (never the token), nothing is saved.
+    assert 'value="7"' in response.text and 'data-save="unsaved"' in response.text
+    assert "1:geheim" not in response.text
+    with SessionLocal() as db:
+        assert appsettings.get_int(db, "episode_limit", 20) == 20
+    client.post("/admin/settings", data=_settings_form(client, episode_limit="7"))
+    with SessionLocal() as db:
+        assert appsettings.get_int(db, "episode_limit", 20) == 7
+
+
+def test_station_pages_have_one_save_button(client):
+    _login(client)
+    assert client.get("/admin/stations/new").text.count("data-save=") == 1
+    with SessionLocal() as db:
+        station = Station(slug="one", title="One", feed_url="https://example.org/feed")
+        db.add(station)
+        db.commit()
+        station_id = station.id
+    page = client.get(f"/admin/stations/{station_id}").text
+    assert page.count("data-save") == page.count(">Save</button>") == 1
+
+
+def test_zoom_is_off(client):
+    assert "user-scalable=no" in client.get("/").text

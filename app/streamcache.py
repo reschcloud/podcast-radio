@@ -29,7 +29,11 @@ LISTEN_SECONDS = 60.0
 # Wait for a station after a failed download; stored episodes play meanwhile.
 RETRY_SECONDS = 300.0
 
+# An episode with an error that will not go away soon (too large, HTTP 404) waits longer.
+SKIP_SECONDS = 6 * 3600.0
+
 _retry_at: dict[int, float] = {}
+_skip_until: dict[int, float] = {}
 
 
 def enabled() -> bool:
@@ -100,7 +104,12 @@ def _choose(station_id: int) -> int | None:
         cached = playback.cached_ids(db)
         if cached.intersection(after):
             return None  # one episode ahead is enough
-        candidates = feeds.stream_candidates(db, station_id)
+        now = time.monotonic()
+        candidates = [
+            episode_id
+            for episode_id in feeds.stream_candidates(db, station_id)
+            if now >= _skip_until.get(episode_id, 0.0)
+        ]
         stored = set(playback.ready_ids(db, station_id))
         history = [episode_id not in stored for episode_id in before]
         missing = len(candidates) + len(cached.intersection(before))
@@ -120,7 +129,8 @@ def _load(episode_id: int, settings: Settings) -> bool:
             return False
         url, title, station_id = episode.source_url, episode.title, station.id
         station_title = station.title
-        status = episode.status
+        status, guid = episode.status, episode.guid
+        age = feeds._episode_age(episode)
         audio_format = appsettings.audio_format(db)
         limit_kbps = max(0, appsettings.get_int(db, "download_limit_kbps", 0))
         # Also after an error: the other missing episodes come first then.
@@ -130,23 +140,31 @@ def _load(episode_id: int, settings: Settings) -> bool:
     converted = settings.tmp_dir / f"{uuid.uuid4().hex}.mp3"
 
     def room_for(size: int) -> bool:
-        # ``size`` is twice the download: the original and the MP3 exist for a moment.
-        return size // 2 <= feeds.stream_cache_room() and feeds.make_room(
-            size, station_id, utcnow(), for_cache=True
-        )
+        # Only older episodes make room, as for every download (ADR 0033).
+        return feeds.make_room(size, station_id, age, for_cache=True)
 
+    def room_for_source(size: int) -> bool:
+        # ``size`` is twice the download: the original and the MP3 exist for a moment.
+        return size // 2 <= feeds.stream_cache_room() and room_for(size)
+
+    def room_for_mp3(size: int) -> bool:
+        return size <= feeds.stream_cache_room() and room_for(size)
+
+    if feeds.storage_low(settings):
+        return False  # says nothing about this episode: do not skip it for hours
     activity.download_started(episode_id, title, station_title)
     try:
-        if feeds.storage_low(settings):
-            raise feeds.StorageLowError(feeds.storage_error_message(settings))
         feeds._fetch_source(
             url,
             source,
             settings,
             client=None,
             download_limit_kbps=limit_kbps,
-            room_for=room_for,
+            room_for=room_for_source,
+            # For servers that do not tell the size.
+            max_bytes=feeds.stream_cache_room(),
         )
+        feeds._check_mp3_room(source, audio_format, room_for_mp3)
         activity.download_phase("transcode")
         feeds._transcode(
             source,
@@ -163,7 +181,12 @@ def _load(episode_id: int, settings: Settings) -> bool:
         duration = feeds._probe_duration(converted, settings, audio_format)
         with SessionLocal() as db:
             episode = db.get(Episode, episode_id)
-            if episode is None or episode.status != status or episode.cached_at is not None:
+            if (
+                episode is None
+                or episode.guid != guid
+                or episode.status != status
+                or episode.cached_at is not None
+            ):
                 return False  # deleted or queued again meanwhile
             filename = f"{episode_id:06d}.mp3"
             folder = settings.media_dir / str(station_id)
@@ -180,6 +203,8 @@ def _load(episode_id: int, settings: Settings) -> bool:
         return True
     except Exception as exc:
         log.warning("loading episode %s into the stream cache failed: %s", episode_id, exc)
+        if not feeds._is_transient(exc):
+            _skip_until[episode_id] = time.monotonic() + SKIP_SECONDS
         return False
     finally:
         activity.download_finished()

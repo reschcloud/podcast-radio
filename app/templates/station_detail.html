@@ -98,7 +98,7 @@
         <p class="hint switch-hint">{{ t("Old episodes of this station also make room for new episodes of other stations. The 3 newest episodes always stay.") }}</p>
       {% endif %}
       <div class="form-actions">
-        <button type="submit" class="btn">{{ t("Save") }}</button>
+        <button type="submit" class="btn" data-save{% if errors %}="unsaved"{% endif %}>{{ t("Save") }}</button>
       </div>
     </form>
 
@@ -132,10 +132,10 @@
         <button type="submit" class="btn" data-busy-text="{{ t('Reading the feed…') }}">{{ mdi("refresh") }} {{ t("Refresh now") }}</button>
       </form>
       {% endif %}
-      {% if station.failed > 0 and not station.own_files %}
+      {% if station.failed > 0 %}
         <form method="post" action="{{ root }}/admin/stations/{{ station.id }}/retry" class="inline-form">
           <input type="hidden" name="_csrf" value="{{ csrf }}">
-          <button type="submit" class="btn-ghost">{{ mdi("refresh") }} {{ t("Retry failed downloads") }}</button>
+          <button type="submit" class="btn-ghost">{{ mdi("refresh") }} {{ t("Convert failed files again") if station.own_files else t("Retry failed downloads") }}</button>
         </form>
       {% endif %}
       {% if station.counts.get("deleted", 0) > 0 %}
@@ -172,6 +172,9 @@
               <td>
                 {{ episode.title }}
                 {% if episode.error %}<div class="error-text">{{ episode.error }}</div>{% endif %}
+                {% if station.own_files and episode.status == "failed" and not episode.filename %}
+                  <div class="muted">{{ t("The app deletes this file {n} days after the failed conversion.", n=keep_unusable_days) }}</div>
+                {% endif %}
                 {% if episode.cached_at %}
                   <div class="muted">{{ t("Loaded for listeners. The app deletes the file after it has played.") }}</div>
                 {% elif episode.id in streamable %}

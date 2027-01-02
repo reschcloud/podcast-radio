@@ -4,9 +4,10 @@
 """Telegram notifications for disruptions (feed/download failures, storage full).
 
 The bot token and chat ID are settings in the database (Settings -> Telegram in the GUI);
-empty values switch notifications off. The GUI never shows the stored token. Repeated
-disruptions with the same key are throttled (default 60 minutes) via a small JSON state
-in settings. See ADR 0015.
+empty values switch notifications off. The GUI never shows the stored token. There are two
+kinds (ADR 0035): a condition (storage low, feed not reachable) is reported once until it is
+over; single events with the same key are throttled (default 60 minutes) and counted. The
+state is a small JSON object in settings, so it survives a restart.
 """
 
 from __future__ import annotations
@@ -15,6 +16,7 @@ import html
 import json
 import logging
 import threading
+import time
 from datetime import UTC, datetime, timedelta
 
 import httpx
@@ -27,7 +29,12 @@ log = logging.getLogger(__name__)
 
 SETTING_STATE = "notification_state"
 DEFAULT_COOLDOWN_MINUTES = 60
+# After a failed delivery nothing is sent for this long; each try can block the worker.
+SEND_RETRY_SECONDS = 15 * 60.0
+OPEN = "open:"  # state value of a reported condition: "open:<time sent>"
+SKIPPED = "#"  # suffix of the key that counts messages held back by the cooldown
 _lock = threading.Lock()
+_send_after = 0.0
 
 
 def credentials() -> tuple[str, str]:
@@ -54,7 +61,7 @@ def _emoji_for_key(key: str) -> str:
         return "⚙️"
     if key == "storage_pruned":
         return "🧹"
-    if key.startswith("storage"):
+    if key.startswith(("storage", "nofit:")):
         return "💾"
     return DEFAULT_EMOJI
 
@@ -142,6 +149,22 @@ def _recently_sent(state: dict[str, str], key: str, now: datetime, cooldown: tim
     return now - sent < cooldown
 
 
+def _save_state(db, state: dict[str, str]) -> None:
+    appsettings.set_setting(db, SETTING_STATE, json.dumps(state))
+    db.commit()
+
+
+def _deliver(key: str, message: str, token: str, chat_id: str, client: httpx.Client | None) -> bool:
+    global _send_after
+    if time.monotonic() < _send_after:
+        return False
+    sent = send_telegram(
+        message, emoji=_emoji_for_key(key), token=token, chat_id=chat_id, client=client
+    )
+    _send_after = 0.0 if sent else time.monotonic() + SEND_RETRY_SECONDS
+    return sent
+
+
 def notify_disruption(
     key: str,
     message: str,
@@ -149,7 +172,10 @@ def notify_disruption(
     client: httpx.Client | None = None,
     cooldown_minutes: int = DEFAULT_COOLDOWN_MINUTES,
 ) -> bool:
-    """Send a Telegram message unless the same key was sent within the cooldown."""
+    """Report a single event, unless the same key was sent within the cooldown.
+
+    Messages that the cooldown holds back are counted; the next one gives their number.
+    """
     token, chat_id = credentials()
     if not token or not chat_id:
         return False
@@ -157,19 +183,64 @@ def notify_disruption(
     with _lock:
         with SessionLocal() as db:
             state = _load_state(db)
+            skipped = state.get(key + SKIPPED, "0")
+            count = int(skipped) if skipped.isdigit() else 0
             if _recently_sent(state, key, now, timedelta(minutes=cooldown_minutes)):
+                state[key + SKIPPED] = str(count + 1)
+                _save_state(db, state)
                 return False
-        if not send_telegram(
-            message,
-            emoji=_emoji_for_key(key),
-            token=token,
-            chat_id=chat_id,
-            client=client,
-        ):
+        if count:
+            message = f"{message} ({count} more since the last message.)"
+        if not _deliver(key, message, token, chat_id, client):
             return False
         with SessionLocal() as db:
             state = _load_state(db)
             state[key] = now.isoformat()
-            appsettings.set_setting(db, SETTING_STATE, json.dumps(state))
-            db.commit()
+            state.pop(key + SKIPPED, None)
+            _save_state(db, state)
         return True
+
+
+def condition_started(key: str, message: str, *, client: httpx.Client | None = None) -> bool:
+    """Report a lasting problem once; silent until ``condition_ended`` was called.
+
+    A problem that comes back within the cooldown is reported after it, if it still lasts.
+    """
+    token, chat_id = credentials()
+    if not token or not chat_id:
+        return False
+    now = datetime.now(UTC)
+    with _lock:
+        with SessionLocal() as db:
+            state = _load_state(db)
+        if state.get(key, "").startswith(OPEN) or _recently_sent(
+            state, key, now, timedelta(minutes=DEFAULT_COOLDOWN_MINUTES)
+        ):
+            return False
+        if not _deliver(key, message, token, chat_id, client):
+            return False
+        with SessionLocal() as db:
+            state = _load_state(db)
+            state[key] = OPEN + now.isoformat()
+            _save_state(db, state)
+        return True
+
+
+def condition_ended(key: str) -> None:
+    """The problem is over: the next one is reported again."""
+    with _lock, SessionLocal() as db:
+        state = _load_state(db)
+        value = state.get(key, "")
+        if value.startswith(OPEN):
+            state[key] = value.removeprefix(OPEN)
+            _save_state(db, state)
+
+
+def forget_station(station_id: int) -> None:
+    """Remove the state of a deleted station; SQLite can use its ID again."""
+    names = {f"{kind}:{station_id}" for kind in ("feed", "download", "nofit")}
+    with _lock, SessionLocal() as db:
+        state = _load_state(db)
+        kept = {key: v for key, v in state.items() if key.removesuffix(SKIPPED) not in names}
+        if kept != state:
+            _save_state(db, kept)

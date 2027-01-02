@@ -49,6 +49,7 @@ und ihren Daten zurück.
 - **Eigene Dateien:** Beim Hinzufügen **Eigene Dateien** wählen, den Sender speichern und auf
   seiner Seite Audiodateien hochladen (MP3, M4A, OGG, FLAC, WAV und andere, bis 2 GB je Datei).
   Der Dateiname wird zum Titel. Die App löscht hochgeladene Folgen nie automatisch.
+  Nur Dateien, die sie nicht umwandeln kann, löscht sie nach 7 Tagen.
 - **Verwalten im Browser:** Sender ein- und ausschalten, bearbeiten, aktualisieren, Downloads
   wiederholen und löschen. Beim Hinzufügen nach Namen in Apple Podcasts suchen (auf dem
   Server, abschaltbar); die Auswahl eines Treffers prüft die Feed-URL sofort. Die
@@ -82,7 +83,8 @@ und ihren Daten zurück.
   App automatisch.
 - **Archivtaugliche Dateien:** Die MP3-Dateien haben ID3-Tags (siehe [Archiv](#archiv)).
 - **Telegram-Benachrichtigungen:** Bei Feed- und Download-Fehlern, wenig Speicherplatz und
-  gelöschten Folgen sendet die App eine Nachricht. Bot-Token und Chat-ID in den
+  gelöschten Folgen sendet die App eine Nachricht. Ein Problem, das andauert, meldet sie nur
+  einmal, bis es behoben ist. Bot-Token und Chat-ID in den
   Einstellungen eintragen; dort gibt es eine Anleitung und eine Testnachricht.
 - **Statuspunkte und Aktivität:** Angemeldet zeigt die Kopfzeile oben rechts:
   - Pfeil nach unten: ein Download läuft (Tooltip: laufende Folge mit Fortschritt,
@@ -289,8 +291,10 @@ Folgen danach neu herunter.
 
 `./setup.sh rollback` stellt die Version und die Daten von vor dem letzten Update wieder her.
 Vorher sichert das Skript den aktuellen Stand. Alles, was seit dem Update geändert wurde, geht
-verloren. Die Folgen in `data/media/` bleiben liegen; Folgen, die seit dem Update dazukamen,
-löscht die App beim nächsten Start, fehlende lädt sie erneut herunter.
+verloren. Die Folgen in `data/media/` bleiben liegen; Podcast-Folgen, die seit dem Update dazukamen,
+löscht die App beim nächsten Start, fehlende lädt sie erneut herunter. Hochgeladene Dateien, die
+der alte Stand nicht kennt, verschiebt sie nach `data/media/unassigned/<Sender-ID>/`. Nach 7 Tagen
+löscht sie diese Dateien.
 
 ### Automatisches Löschen
 
@@ -303,7 +307,8 @@ der automatisch gelöschten Folgen, dass er ein ist. Passt eine neue Folge nicht
    Schalter ihre ältesten Folgen ab; der Sender mit dem größten Speicherverbrauch beginnt.
 3. Immer bleiben: die 3 neuesten Folgen jedes Senders, alle Folgen von Sendern mit
    ausgeschaltetem Schalter, hochgeladene Dateien und Folgen, die neuer sind als die neue Folge.
-4. Würde das Löschen nicht genug Platz schaffen, löscht die App nichts. Der Download wartet.
+4. Würde das Löschen nicht genug Platz schaffen, löscht die App nichts. Der Download wartet, bis
+   die Folge passt. Pro Sender meldet die App nur die erste wartende Folge.
 
 Die App lädt gelöschte Folgen nicht von selbst wieder herunter. Auf der Senderseite geht das mit
 **Entfernte Folgen erneut herunterladen**. Die Senderliste zeigt je Sender, wie viele

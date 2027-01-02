@@ -27,6 +27,11 @@
     return text;
   }
 
+  // Safari on iOS ignores the viewport setting: stop the pinch zoom here (see touch-action).
+  document.addEventListener("gesturestart", function (event) {
+    event.preventDefault();
+  });
+
   // ------------------------------------------------------------ appearance
   var themeInputs = document.querySelectorAll("input[data-theme-choice]");
   var languageInputs = document.querySelectorAll("input[data-language-choice]");
@@ -496,6 +501,55 @@
       });
     });
   }
+
+  // ------------------------------------------------------------ save button
+  // Each page has one save button (data-save). It works only with changes, and its row then
+  // stays at the bottom of the window. "unsaved": the form came back with an error, so its
+  // values are not saved yet. "new": a new item, which can always be saved.
+  var unsaved = false;
+  var sending = false;
+  var formState = function (form) {
+    var parts = [];
+    new FormData(form).forEach(function (value, key) {
+      parts.push(key + "=" + value);
+    });
+    return parts.join("&");
+  };
+  document.querySelectorAll("button[data-save]").forEach(function (button) {
+    var form = button.form;
+    var row = button.closest(".form-actions");
+    if (!form || !row || !window.FormData) return;
+    var mode = button.getAttribute("data-save");
+    var saved = mode === "unsaved" ? null : formState(form);
+    var check = function () {
+      unsaved = formState(form) !== saved;
+      button.disabled = !unsaved && mode !== "new";
+      row.classList.toggle("save-dock", unsaved);
+    };
+    check();
+    // On the document: the fields can be outside of the form element, and a search result
+    // fills fields by a click.
+    ["input", "change", "click"].forEach(function (name) {
+      document.addEventListener(name, function () {
+        window.setTimeout(function () {
+          if (!button.hasAttribute("aria-busy")) check();
+        }, 0);
+      });
+    });
+    form.addEventListener("submit", function () {
+      sending = true;
+    });
+    // Back in the browser history: the fields can hold other values than the page had.
+    window.addEventListener("pageshow", function () {
+      sending = false;
+      check();
+    });
+    window.addEventListener("beforeunload", function (event) {
+      if (!unsaved || sending) return;
+      event.preventDefault();
+      event.returnValue = "";
+    });
+  });
 
   // ------------------------------------------------------------ busy buttons
   // A submit button with data-busy-text shows that the server works (e.g. feed refresh).
@@ -1192,6 +1246,8 @@
             markActive(null);
             currentStation = null;
             setStatus("The browser blocked the start. Select the station again.");
+          } else if (error && error.name === "AbortError") {
+            /* A newer start or a stop replaced this one: no connection problem. */
           } else {
             scheduleReconnect();
           }
@@ -1274,10 +1330,8 @@
 
   audio.addEventListener("playing", function () {
     reconnectAttempt = 0;
-    if (stallTimer) {
-      window.clearTimeout(stallTimer);
-      stallTimer = null;
-    }
+    // Also a planned reconnect: the stream recovered by itself.
+    clearTimers();
     setGlowState("playing");
     setStatus("");
     setPlaybackState("playing");

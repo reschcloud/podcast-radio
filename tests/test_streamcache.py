@@ -16,7 +16,7 @@ from app import activity, appsettings, feeds, playback, streamcache
 from app.config import get_settings
 from app.db import SessionLocal
 from app.models import Episode, Station, StationState, utcnow
-from tests.test_web import _csrf, _login
+from tests.test_web import _login, _settings_form
 
 MB = 1048576
 
@@ -28,11 +28,12 @@ def station(isolated, monkeypatch):
     settings.ensure_dirs()
     activity._listening.clear()
     streamcache._retry_at.clear()
+    streamcache._skip_until.clear()
     info = feeds.StorageInfo(100000 * MB, 0, 60000 * MB, 60000, 60.0, 500, False)
     monkeypatch.setattr(feeds, "storage_info", lambda settings=None: info)
     fetched: list[str] = []
 
-    def fetch(url, src, settings, *, client, download_limit_kbps, room_for):
+    def fetch(url, src, settings, *, client, download_limit_kbps, room_for, max_bytes):
         if not room_for(2 * 800):
             raise feeds.StorageLowError("storage low")
         fetched.append(url.rsplit("/", 1)[-1])
@@ -242,20 +243,74 @@ def test_settings_and_station_page(client, station):
     _login(client)
     page = client.get("/admin/settings").text
     assert 'name="stream_missing" value="1" checked' in page
-    form = {
-        "_csrf": _csrf(page),
-        "prebuffer_seconds": "30",
-        "refresh_minutes": "60",
-        "download_limit_mbps": "0",
-        "min_free_mb": "500",
-        "stream_missing": "1",
-        "stream_cache_mb": "50",
-    }
-    client.post("/admin/settings/stream", data=form)
+    form = _settings_form(client, stream_missing="1", stream_cache_mb="50")
+    client.post("/admin/settings", data=form)
     with SessionLocal() as db:
         assert appsettings.get_int(db, "stream_cache_mb", 0) == 500
-    client.post("/admin/settings/stream", data={**form, "stream_cache_mb": "800"})
+    client.post("/admin/settings", data={**form, "stream_cache_mb": "800"})
     with SessionLocal() as db:
         assert appsettings.get_int(db, "stream_cache_mb", 0) == 800
     detail = client.get(f"/admin/stations/{station_id}").text
     assert detail.count("Loads while somebody listens.") == 2
+
+
+def test_cache_deletes_only_older_episodes(station, monkeypatch):
+    station_id, _ = station
+    ages = []
+    monkeypatch.setattr(
+        feeds, "make_room", lambda size, sid, newer_than, **k: bool(ages.append(newer_than))
+    )
+    _listen(station_id)
+    assert streamcache.run() == 0
+    with SessionLocal() as db:
+        created = {
+            feeds._episode_age(e)
+            for e in db.scalars(select(Episode).where(Episode.title.in_(("gone", "waiting"))))
+        }
+    assert ages and set(ages) <= created
+
+
+def test_episode_that_cannot_load_is_skipped_for_hours(station, monkeypatch):
+    station_id, _ = station
+    calls = []
+
+    def fail(url, *args, **kwargs):
+        calls.append(url)
+        raise feeds.StorageLowError("too large")
+
+    monkeypatch.setattr(feeds, "_fetch_source", fail)
+    _listen(station_id)
+    for _ in range(10):
+        streamcache._retry_at.clear()
+        streamcache.run()
+    assert len(calls) == len(set(calls)) == 2
+
+
+def test_deleted_live_episode_keeps_the_round(station):
+    station_id, _ = station
+    live = playback.resolve_live(station_id)
+    following = live.playlist[1]
+    with SessionLocal() as db:
+        db.get(Episode, live.episode_id).status = "deleted"
+        db.commit()
+    after = playback.resolve_live(station_id)
+    assert after.base == live.base and after.episode_id == following
+    assert after.offset_seconds < 1
+
+
+def test_insert_ignores_the_time_of_deleted_entries(station):
+    station_id, _ = station
+    with SessionLocal() as db:
+        ids = {e.title: e.id for e in db.scalars(select(Episode))}
+        state = db.get(StationState, station_id) or StationState(station_id=station_id)
+        db.add(state)
+        # Live ends in 10 s; the next entry was deleted but still has its length.
+        db.get(Episode, ids["gone"]).duration_seconds = 100.0
+        order = [ids["a"], ids["gone"], ids["b"], ids["a"]]
+        state.playlist_json = json.dumps({"base": 0, "items": order})
+        state.position = 0
+        state.started_at = utcnow() - timedelta(seconds=90)
+        db.commit()
+    assert playback.insert_next(station_id, ids["waiting"])
+    # Streams (prebuffer 5 s + margin 15 s) already send "b".
+    assert _names(station_id).index("waiting") == 3

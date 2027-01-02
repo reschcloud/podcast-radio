@@ -12,6 +12,7 @@ from __future__ import annotations
 import calendar
 import ipaddress
 import logging
+import math
 import os
 import shutil
 import socket
@@ -91,6 +92,10 @@ STORAGE_RETRY_MINUTES = 15
 UPLOAD_PREFIX = "upload:"
 # Errors of episodes that did not fit start with this text (see stream_candidates).
 STORAGE_ERROR = "storage low"
+# Folder in data/media for files that belong to no episode but can be uploads.
+UNASSIGNED = "unassigned"
+# These files and uploads that cannot be converted are deleted after this time (ADR 0036).
+KEEP_UNUSABLE_DAYS = 7
 UPLOAD_MISSING = "uploaded file is missing; upload it again"
 
 
@@ -105,7 +110,14 @@ def upload_path(station_id: int, source_url: str, settings: Settings | None = No
 
 
 class StorageLowError(RuntimeError):
-    """Raised when the free-space reserve would be crossed during a download."""
+    """Raised when the free-space reserve would be crossed during a download.
+
+    ``needed`` is the number of bytes above the reserve that the episode needs, if known.
+    """
+
+    def __init__(self, message: str, needed: int = 0) -> None:
+        super().__init__(message)
+        self.needed = needed
 
 
 @dataclass(frozen=True)
@@ -152,16 +164,28 @@ def storage_low(settings: Settings | None = None) -> bool:
     return storage_info(settings).low
 
 
-_storage_low_logged = False
-_insufficient_logged = False
+# Low storage is over when this much more than the reserve is free; without the distance
+# each download at the limit would start and end the condition again.
+STORAGE_OK_FACTOR = 1.1
+STORAGE_STATE = "storage_state"  # setting: "", "low" or "insufficient"; survives a restart
+STORAGE_CONDITION = "storage"
+
+
+def _storage_state() -> str:
+    with SessionLocal() as db:
+        return appsettings.get_setting(db, STORAGE_STATE, "") or ""
+
+
+def _set_storage_state(value: str) -> None:
+    with SessionLocal() as db:
+        appsettings.set_setting(db, STORAGE_STATE, value)
+        db.commit()
 
 
 def log_storage_state(info: StorageInfo, settings: Settings) -> None:
     """Log low storage once when it starts and once when it ends, not on every tick."""
-    global _storage_low_logged, _insufficient_logged
-    if not info.low:
-        _insufficient_logged = False
-    if info.low and not _storage_low_logged:
+    state = _storage_state()
+    if info.low and not state:
         log.warning(
             "storage low in %s (%d MB and %.1f%% free; reserve %d MB and %g%%); downloads paused",
             settings.data_dir,
@@ -176,10 +200,13 @@ def log_storage_state(info: StorageInfo, settings: Settings) -> None:
             free_mb=info.free_mb,
             percent=round(info.free_percent, 1),
         )
-    elif not info.low and _storage_low_logged:
-        log.info("storage OK again (%d MB free); downloads continue", info.free_mb)
-        events.record("storage_ok", "ok", free_mb=info.free_mb)
-    _storage_low_logged = info.low
+        _set_storage_state("low")
+    elif not info.low and info.free_bytes >= reserve_bytes(info) * STORAGE_OK_FACTOR:
+        if state:
+            log.info("storage OK again (%d MB free); downloads continue", info.free_mb)
+            events.record("storage_ok", "ok", free_mb=info.free_mb)
+            _set_storage_state("")
+        notify.condition_ended(STORAGE_CONDITION)
 
 
 def storage_error_message(settings: Settings) -> str:
@@ -537,6 +564,27 @@ def preview_feed(feed_url: str, *, client: httpx.Client | None = None) -> FeedPr
             client.close()
 
 
+def _within_limit(entries: list[FeedEntry], existing: dict[str, Episode], limit: int) -> set[str]:
+    """GUIDs of the feed entries that the episode limit would keep.
+
+    Adding the others would only delete them again, and with them newer episodes.
+    """
+    if limit <= 0:
+        return {entry.guid for entry in entries}
+    listed = {entry.guid for entry in entries}
+    rows = [(entry.guid, entry.published_at) for entry in entries]
+    rows += [(guid, ep.published_at) for guid, ep in existing.items() if guid not in listed]
+
+    def order(row: tuple[str, datetime | None]) -> float:
+        value = row[1]
+        if value is None:
+            return math.inf
+        return -(value.replace(tzinfo=UTC) if value.tzinfo is None else value).timestamp()
+
+    # The sort is stable: entries without a date keep the order of the feed.
+    return {guid for guid, _ in sorted(rows, key=order)[:limit]}
+
+
 def refresh_station(station_id: int, *, client: httpx.Client | None = None) -> int:
     """Fetch the station feed and add new episodes as pending. Returns the new count."""
     with SessionLocal() as db:
@@ -555,17 +603,22 @@ def refresh_station(station_id: int, *, client: httpx.Client | None = None) -> i
             on_progress=lambda count: activity.feed_progress(station_id, count),
         )
     except Exception as exc:
+        again = False
         with SessionLocal() as db:
             station = db.get(Station, station_id)
             if station is not None:
+                again = bool(station.last_error)
                 station.last_refresh_at = utcnow()
                 station.last_error = str(exc)[:1000]
                 db.commit()
-        notify.notify_disruption(
-            f"feed:{station_id}",
-            f"Feed refresh failed for {station_title}: {str(exc)[:250]}",
-        )
-        events.record("feed_error", "warn", title=station_title, message=str(exc)[:300])
+        if again:
+            # One failure is often a short fault; report the second in a row, once.
+            notify.condition_started(
+                f"feed:{station_id}",
+                f"Feed refresh failed for {station_title}: {str(exc)[:250]}",
+            )
+        else:
+            events.record("feed_error", "warn", title=station_title, message=str(exc)[:300])
         raise
     finally:
         activity.feed_finished(station_id)
@@ -584,9 +637,15 @@ def refresh_station(station_id: int, *, client: httpx.Client | None = None) -> i
                 select(Episode.guid, Episode).where(Episode.station_id == station_id)
             ).all()
         }
-        for entry in feed.entries:
+        limit = episode_limit(db)
+        wanted = _within_limit(feed.entries, existing, limit)
+        # Feeds list the newest entry first: it gets the highest ID, which decides the order
+        # of episodes without a date.
+        for entry in reversed(feed.entries):
             episode = existing.get(entry.guid)
             if episode is None:
+                if entry.guid not in wanted:
+                    continue
                 db.add(
                     Episode(
                         station_id=station_id,
@@ -598,13 +657,18 @@ def refresh_station(station_id: int, *, client: httpx.Client | None = None) -> i
                     )
                 )
                 added += 1
-            elif episode.status in ("pending", "failed"):
-                # A changed media URL is worth another try for not-yet-ready episodes.
-                if episode.source_url != entry.source_url and episode.status == "failed":
+            elif episode.status in ("pending", "failed", "deleted"):
+                # A changed media URL is worth another try for not-yet-ready episodes. Some
+                # feeds sign the URL anew on each read: that is the same file.
+                if (
+                    episode.status == "failed"
+                    and episode.source_url.split("?")[0] != entry.source_url.split("?")[0]
+                ):
                     episode.status = "pending"
                     episode.error = ""
                     episode.attempts = 0
                     episode.next_attempt_at = None
+                    episode.needed_bytes = None
                 episode.source_url = entry.source_url
         if feed.description:
             station.description = feed.description[:2000]
@@ -614,10 +678,11 @@ def refresh_station(station_id: int, *, client: httpx.Client | None = None) -> i
         station.last_refresh_at = utcnow()
         station.last_error = ""
         db.flush()
-        removed_paths = enforce_station_limit(db, station_id, episode_limit(db))
+        removed_paths = enforce_station_limit(db, station_id, limit)
         db.commit()
     for path in removed_paths:
         path.unlink(missing_ok=True)
+    notify.condition_ended(f"feed:{station_id}")
     if had_error:
         events.record("feed_ok", "ok", title=station_title)
     log.info(
@@ -690,7 +755,7 @@ def _transcode(
         try:
             while process.poll() is None:
                 if time.monotonic() > deadline:
-                    raise RuntimeError("ffmpeg timed out")
+                    raise TimeoutError("ffmpeg timed out")
                 if storage_low(settings):
                     raise StorageLowError(f"{storage_error_message(settings)} during transcoding")
                 touch()
@@ -706,9 +771,7 @@ def _transcode(
             raise RuntimeError(f"ffmpeg failed: {tail[-500:]}")
 
 
-def _probe_duration(
-    path: Path, settings: Settings, audio_format: appsettings.AudioFormat | None = None
-) -> float:
+def _ffprobe_duration(path: Path, formats: str) -> float | None:
     ffprobe = shutil.which("ffprobe")
     if ffprobe:
         try:
@@ -720,7 +783,7 @@ def _probe_duration(
                     "-protocol_whitelist",
                     "file",
                     "-format_whitelist",
-                    "mp3",
+                    formats,
                     "-show_entries",
                     "format=duration",
                     "-of",
@@ -735,6 +798,42 @@ def _probe_duration(
                 return max(0.1, float(result.stdout.strip()))
         except (OSError, ValueError, subprocess.SubprocessError):
             pass
+    return None
+
+
+def _mp3_bytes(source: Path, audio_format: appsettings.AudioFormat) -> int:
+    """Expected size of the MP3 made from ``source``; its own size if the length is unknown."""
+    duration = _ffprobe_duration(source, FFMPEG_FORMAT_WHITELIST)
+    if duration is None:
+        return source.stat().st_size
+    return int(duration * audio_format.bytes_per_second)
+
+
+def _check_mp3_room(
+    source: Path,
+    audio_format: appsettings.AudioFormat,
+    room_for: Callable[[int], bool],
+    *,
+    keeps_source: bool = False,
+) -> None:
+    """Raise StorageLowError when the MP3 does not fit, before the conversion starts."""
+    extra = _mp3_bytes(source, audio_format)
+    if not room_for(extra):
+        # The next download needs room for the source again; an upload already has it.
+        needed = extra if keeps_source else source.stat().st_size + extra
+        raise StorageLowError(_no_room_text(needed), needed)
+
+
+def _no_room_text(needed: int) -> str:
+    return f"{STORAGE_ERROR}: not enough room for this episode ({needed // 1048576 + 1} MB)"
+
+
+def _probe_duration(
+    path: Path, settings: Settings, audio_format: appsettings.AudioFormat | None = None
+) -> float:
+    duration = _ffprobe_duration(path, "mp3")
+    if duration is not None:
+        return duration
     target = audio_format or appsettings.audio_format()
     return max(0.1, path.stat().st_size / target.bytes_per_second)
 
@@ -785,6 +884,7 @@ def _fetch_source(
     client: httpx.Client | None,
     download_limit_kbps: int,
     room_for: Callable[[int], bool],
+    max_bytes: int = MAX_DOWNLOAD_BYTES,
 ) -> None:
     """Download the original audio file to ``src`` within the limits of ADR 0017.
 
@@ -801,7 +901,7 @@ def _fetch_source(
                 raise RuntimeError("audio file is larger than 2 GB")
             # The original and the converted file exist at the same time for a moment.
             if length.isdigit() and not room_for(2 * int(length)):
-                raise StorageLowError(f"{STORAGE_ERROR}: not enough room for this episode")
+                raise StorageLowError(_no_room_text(2 * int(length)), 2 * int(length))
             deadline = time.monotonic() + DOWNLOAD_DEADLINE_SECONDS
             if download_limit_kbps > 0 and length.isdigit():
                 # A throttled large file needs longer: twice the planned time.
@@ -819,6 +919,8 @@ def _fetch_source(
                     activity.download_progress(received, total)
                     if received > MAX_DOWNLOAD_BYTES:
                         raise RuntimeError("audio file is larger than 2 GB")
+                    if received > max_bytes:
+                        raise StorageLowError(_no_room_text(2 * received), 2 * received)
                     if time.monotonic() > deadline:
                         raise TransientDownloadError("download took too long")
                     if since_check >= 1024 * 1024:
@@ -853,6 +955,7 @@ def download_episode(episode_id: int, *, client: httpx.Client | None = None) -> 
             return False
         url = episode.source_url
         station_id = episode.station_id
+        episode_guid = episode.guid
         episode_title = episode.title
         episode_age = _episode_age(episode)
         episode_date = (
@@ -874,6 +977,17 @@ def download_episode(episode_id: int, *, client: httpx.Client | None = None) -> 
         src = settings.tmp_dir / f"{uuid.uuid4().hex}.source"
     dst_tmp = settings.tmp_dir / f"{uuid.uuid4().hex}.mp3"
     final_dir = settings.media_dir / str(station_id)
+
+    def room_for(size: int) -> bool:
+        return make_room(size, station_id, episode_age)
+
+    def current(db: Session) -> Episode | None:
+        """The row of this download. SQLite can give the ID of a deleted row to a new one."""
+        row = db.get(Episode, episode_id)
+        if row is None or row.guid != episode_guid or row.station_id != station_id:
+            return None
+        return row
+
     if upload:
         activity.transcode_started(episode_id, episode_title, station_title)
     else:
@@ -889,8 +1003,10 @@ def download_episode(episode_id: int, *, client: httpx.Client | None = None) -> 
                 settings,
                 client=client,
                 download_limit_kbps=download_limit_kbps,
-                room_for=lambda size: make_room(size, station_id, episode_age),
+                room_for=room_for,
             )
+        _check_mp3_room(src, audio_format, room_for, keeps_source=upload)
+        if not upload:
             activity.download_phase("transcode")
         _transcode(
             src,
@@ -906,7 +1022,7 @@ def download_episode(episode_id: int, *, client: httpx.Client | None = None) -> 
         filename = f"{episode_id:06d}.mp3"
         final_path = final_dir / filename
         with SessionLocal() as db:
-            episode = db.get(Episode, episode_id)
+            episode = current(db)
             if episode is None or db.get(Station, station_id) is None:
                 # Deleted while downloading: do not create media files for it.
                 keep_source = False
@@ -922,6 +1038,7 @@ def download_episode(episode_id: int, *, client: httpx.Client | None = None) -> 
             episode.channels = audio_format.channels
             episode.reencode = False
             episode.downloaded_at = utcnow()
+            episode.needed_bytes = None
             episode.error = ""
             episode.attempts = 0
             episode.next_attempt_at = None
@@ -940,21 +1057,16 @@ def download_episode(episode_id: int, *, client: httpx.Client | None = None) -> 
         low_space = isinstance(exc, StorageLowError)
         retry_at = None
         final_failed = False
-        superseded = False
+        report_room = False
+        needed = 0
+        if low_space:
+            needed = getattr(exc, "needed", 0) or _needed_after_abort(src, dst_tmp, upload)
         with SessionLocal() as db:
-            episode = db.get(Episode, episode_id)
+            episode = current(db)
             if episode is not None:
                 episode.error = str(exc)[:1000]
                 if low_space:
-                    superseded = _superseded(db, episode)
-                    if superseded:
-                        # Newer episodes use the storage: do not try this one again.
-                        _mark_deleted(episode)
-                    else:
-                        episode.status = "pending"
-                        episode.next_attempt_at = utcnow() + timedelta(
-                            minutes=STORAGE_RETRY_MINUTES
-                        )
+                    report_room = _wait_for_room(db, episode, needed)
                 elif _is_transient(exc):
                     episode.attempts = (episode.attempts or 0) + 1
                     wait = _retry_delay(episode.attempts)
@@ -969,41 +1081,97 @@ def download_episode(episode_id: int, *, client: httpx.Client | None = None) -> 
                     episode.status = "failed"
                     final_failed = True
                 db.commit()
-            if episode is None or final_failed:
+            if episode is None:
                 keep_source = False
         if retry_at is not None:
             log.info("episode %s: next try at %s", episode_id, retry_at.isoformat())
             return False
-        if superseded:
-            return False
         if low_space:
-            info = storage_info(settings)
-            notify.notify_disruption(
-                "storage_low",
-                f"Storage low while downloading {episode_title} "
-                f"({info.free_mb} MB / {info.free_percent:.1f}% free, "
-                f"reserve {info.min_free_mb} MB).",
-            )
-        else:
+            if report_room:
+                _report_no_room(station_id, station_title, episode_title, needed, settings)
+        elif final_failed:
             action = "Conversion" if upload else "Download"
+            hint = ""
+            if upload and src.is_file():
+                os.utime(src)  # the time until it is deleted starts now
+                hint = f" The app deletes the file in {KEEP_UNUSABLE_DAYS} days."
             notify.notify_disruption(
                 f"download:{station_id}",
-                f"{action} failed for {station_title} – {episode_title}: {str(exc)[:200]}",
+                f"{action} failed for {station_title} – {episode_title}: {str(exc)[:200]}{hint}",
             )
-            if final_failed:
-                events.record(
-                    "upload_failed" if upload else "download_failed",
-                    "error",
-                    title=episode_title,
-                    station=station_title,
-                    message=str(exc)[:300],
-                )
+            events.record(
+                "upload_failed" if upload else "download_failed",
+                "error",
+                title=episode_title,
+                station=station_title,
+                message=str(exc)[:300],
+            )
         return False
     finally:
         activity.download_finished()
         if not keep_source:
             src.unlink(missing_ok=True)
         dst_tmp.unlink(missing_ok=True)
+
+
+def _needed_after_abort(source: Path, mp3: Path, upload: bool) -> int:
+    """Storage to wait for when the free space ran out at a size nobody knew before.
+
+    The result is always more than what was there, so the same try does not repeat.
+    """
+    source_size = source.stat().st_size if source.is_file() else 0
+    mp3_size = mp3.stat().st_size if mp3.is_file() else 0
+    if upload:
+        return max(1, 2 * mp3_size)
+    return max(1, 2 * source_size, source_size + 2 * mp3_size)
+
+
+def _wait_for_room(db: Session, episode: Episode, needed: int) -> bool:
+    """Keep an episode that does not fit in the queue, without any request until it fits.
+
+    Returns True when it is the first one of its station that waits: only that is reported.
+    """
+    first = not db.scalar(
+        select(func.count())
+        .select_from(Episode)
+        .where(
+            Episode.station_id == episode.station_id,
+            Episode.needed_bytes.is_not(None),
+            Episode.status.in_(("pending", "downloading")),
+        )
+    )
+    if _superseded(db, episode):
+        # Newer episodes use the storage: do not try this one again.
+        _mark_deleted(episode)
+        return False
+    episode.status = "pending"
+    episode.needed_bytes = needed
+    episode.next_attempt_at = utcnow() + timedelta(minutes=STORAGE_RETRY_MINUTES)
+    return first
+
+
+def _report_no_room(
+    station_id: int, station_title: str, episode_title: str, needed: int, settings: Settings
+) -> None:
+    info = storage_info(settings)
+    cache = stream_cache_room()
+    room_mb = max(0, info.free_bytes - reserve_bytes(info) - cache) // 1048576
+    needed_mb = needed // 1048576 + 1
+    hint = f" {cache // 1048576} MB stay free for the stream cache." if cache else ""
+    notify.notify_disruption(
+        f"nofit:{station_id}",
+        f"Not enough storage for {station_title} – {episode_title}: it needs {needed_mb} MB, "
+        f"{room_mb} MB are available above the reserve.{hint} The app downloads it when it "
+        "fits. Other episodes of this station that do not fit are not reported.",
+    )
+    events.record(
+        "episode_no_room",
+        "warn",
+        title=episode_title,
+        station=station_title,
+        needed_mb=needed_mb,
+        room_mb=room_mb,
+    )
 
 
 @dataclass(frozen=True)
@@ -1064,9 +1232,13 @@ def queue_outdated_for_reencode(db: Session | None = None) -> int:
 
 def requeue_download(episode: Episode, message: str) -> None:
     """Download an episode without a usable file again; an uploaded one can only fail."""
-    upload = is_upload(episode.source_url)
     episode.reencode = False
-    episode.status = "failed" if upload else "pending"
+    if is_upload(episode.source_url):
+        # Keep the file name: when the file is back, reconcile_media makes it ready again.
+        episode.status = "failed"
+        episode.error = UPLOAD_MISSING
+        return
+    episode.status = "pending"
     episode.filename = None
     episode.size_bytes = None
     episode.duration_seconds = None
@@ -1074,7 +1246,8 @@ def requeue_download(episode: Episode, message: str) -> None:
     episode.channels = None
     episode.attempts = 0
     episode.next_attempt_at = None
-    episode.error = UPLOAD_MISSING if upload else message
+    episode.needed_bytes = None
+    episode.error = message
 
 
 def reencode_episode(episode_id: int) -> bool:
@@ -1152,8 +1325,9 @@ def reencode_episode(episode_id: int) -> bool:
         with SessionLocal() as db:
             episode = db.get(Episode, episode_id)
             if episode is not None and episode.status == "ready":
-                if is_upload(episode.source_url):
-                    # The file in the old format still plays and is the only copy.
+                # A fault of the system (disk, timeout) says nothing about the file, and an
+                # uploaded file is the only copy: the old format still plays.
+                if isinstance(exc, OSError) or is_upload(episode.source_url):
                     episode.reencode = False
                 else:
                     requeue_download(episode, "converting failed; downloading again")
@@ -1179,16 +1353,30 @@ def process_reencode(settings: Settings | None = None, limit: int = 1) -> int:
         if storage_low(settings):
             log_storage_state(storage_info(settings), settings)
             break
+        info = storage_info(settings)
+        room = info.free_bytes - reserve_bytes(info)
         with SessionLocal() as db:
-            episode_id = db.scalar(
-                select(Episode.id)
-                .where(Episode.reencode.is_(True), Episode.status == "ready")
-                .order_by(Episode.id)
-                .limit(1)
+            bytes_per_second = appsettings.audio_format(db).bytes_per_second
+            # The old and the new file exist at the same time for a moment.
+            episode_id = next(
+                (
+                    episode.id
+                    for episode in db.scalars(
+                        select(Episode)
+                        .where(Episode.reencode.is_(True), Episode.status == "ready")
+                        .order_by(Episode.id)
+                    )
+                    if (episode.duration_seconds or 0) * bytes_per_second <= room
+                ),
+                None,
             )
         if episode_id is None:
             break
-        reencode_episode(int(episode_id))
+        reencode_episode(episode_id)
+        with SessionLocal() as db:
+            episode = db.get(Episode, episode_id)
+            if episode is not None and episode.status == "ready" and episode.reencode:
+                break  # no storage: wait for the next tick instead of starting again at once
         processed += 1
     return processed
 
@@ -1211,6 +1399,10 @@ def _plan_room(
     its newest ``MIN_KEPT_EPISODES``; only older episodes make room for a newer one. The
     station that needs the room gives first, then always the one that uses the most storage.
     """
+    from . import playback  # playback imports this module
+
+    # An open file frees no storage, and listeners would lose the place in the round.
+    playing = playback.playing_ids(activity.stations_heard_for(0))
     groups: dict[int, list[Episode]] = {}
     for episode in db.scalars(
         select(Episode)
@@ -1231,7 +1423,8 @@ def _plan_room(
         groups[key] = [
             episode
             for episode in episodes[:-MIN_KEPT_EPISODES]
-            if newer_than is None or _episode_age(episode) < newer_than
+            if episode.id not in playing
+            and (newer_than is None or _episode_age(episode) < newer_than)
         ]
     chosen: list[Episode] = []
     freed = 0
@@ -1255,7 +1448,7 @@ def downloads_blocked(info: StorageInfo | None = None) -> bool:
         return False
     shortfall = reserve_bytes(info) - info.free_bytes
     with SessionLocal() as db:
-        episode = db.scalar(_pending_query())
+        episode = db.scalar(_pending_query(due_only=False))
         age = _episode_age(episode) if episode is not None else None
         station_id = episode.station_id if episode is not None else None
         return _plan_room(db, shortfall, station_id, age)[1] < shortfall
@@ -1323,6 +1516,7 @@ def make_room(
     settings = get_settings()
     with _room_lock:
         info = storage_info(settings)
+        below_reserve = reserve_bytes(info) - info.free_bytes
         if needed and not for_cache:
             # Stored episodes must not take the room of the stream cache.
             needed += stream_cache_room()
@@ -1334,7 +1528,7 @@ def make_room(
         with SessionLocal() as db:
             episodes, freed = _plan_room(db, shortfall, station_id, newer_than)
             if freed < shortfall:
-                if info.low and episodes:
+                if info.low and episodes and freed < below_reserve:
                     _report_insufficient(freed, shortfall)
                 return False
             station = db.get(Station, station_id)
@@ -1355,8 +1549,8 @@ def make_room(
     log.info("storage: deleted %d old episode(s) for %s: %s", len(episodes), title, listing)
     notify.notify_disruption(
         "storage_pruned",
-        f"Low storage, deleted {len(episodes)} old episode(s) for a new episode of {title}: "
-        f"{listing}.",
+        f"Low storage, deleted {len(episodes)} old episode(s) for "
+        f"{'the stream cache' if for_cache else 'a new episode'} of {title}: {listing}.",
     )
     events.record("storage_pruned", "info", n=len(episodes), station=title, sources=listing)
     return True
@@ -1370,19 +1564,19 @@ def _mark_deleted(episode: Episode) -> None:
     episode.error = ""
     episode.attempts = 0
     episode.next_attempt_at = None
+    episode.needed_bytes = None
 
 
 def _report_insufficient(freed: int, shortfall: int) -> None:
     """Something else uses the space (backups, other files): tell the operator once."""
-    global _insufficient_logged
-    notify.notify_disruption(
-        "storage_prune_insufficient",
+    notify.condition_started(
+        STORAGE_CONDITION,
         "Storage low, and deleting old episodes cannot free enough space. "
         "Downloads are paused. Free space on the disk (for example old backups).",
     )
-    if _insufficient_logged:
+    if _storage_state() == "insufficient":
         return
-    _insufficient_logged = True
+    _set_storage_state("insufficient")
     log.warning(
         "storage low: deleting all eligible episodes would free %d MB of %d MB needed; "
         "no episodes deleted",
@@ -1405,9 +1599,9 @@ def _superseded(db: Session, episode: Episode) -> bool:
     return newer >= MIN_KEPT_EPISODES
 
 
-def _pending_query():
+def _pending_query(*, due_only: bool = True):
     """The next episode to download: uploaded files first, then the newest."""
-    return (
+    query = (
         select(Episode)
         .join(Station, Station.id == Episode.station_id)
         .where(
@@ -1415,7 +1609,6 @@ def _pending_query():
             Station.enabled.is_(True),
             Station.is_mix.is_(False),
             Episode.cached_at.is_(None),
-            (Episode.next_attempt_at.is_(None)) | (Episode.next_attempt_at <= utcnow()),
         )
         .order_by(
             # Uploaded files need no download: convert them first.
@@ -1425,6 +1618,11 @@ def _pending_query():
         )
         .limit(1)
     )
+    if due_only:
+        query = query.where(
+            (Episode.next_attempt_at.is_(None)) | (Episode.next_attempt_at <= utcnow())
+        )
+    return query
 
 
 def _mark_waiting_for_storage(settings: Settings) -> None:
@@ -1450,14 +1648,23 @@ def process_pending(settings: Settings | None = None, limit: int = 3) -> int:
                 break
             episode_id, station_id = episode.id, episode.station_id
             age = _episode_age(episode)
+            needed = episode.needed_bytes or 0
         info = storage_info(settings)
-        if info.low:
-            if make_room(0, station_id, age):
-                info = storage_info(settings)
+        if info.low or needed:
+            # Without a request to the server: a known size is checked here first.
+            fits = make_room(needed, station_id, age)
+            info = storage_info(settings)
+            if not fits and needed and not downloads_blocked(info):
+                with SessionLocal() as db:
+                    episode = db.get(Episode, episode_id)
+                    if episode is not None and episode.status == "pending":
+                        _wait_for_room(db, episode, needed)
+                        db.commit()
+                continue
             log_storage_state(info, settings)
             if info.low:
-                notify.notify_disruption(
-                    "storage_low",
+                notify.condition_started(
+                    STORAGE_CONDITION,
                     f"Storage low ({info.free_mb} MB / "
                     f"{info.free_percent:.1f}% free, reserve {info.min_free_mb} MB); "
                     "downloads paused.",
@@ -1484,12 +1691,24 @@ def remove_station_media(station_id: int, settings: Settings | None = None) -> N
         shutil.rmtree(folder, ignore_errors=True)
 
 
+def _set_aside(path: Path, settings: Settings) -> None:
+    """Move a file that can be an upload out of the way; it can be the only copy (ADR 0036)."""
+    target = settings.media_dir / UNASSIGNED / path.parent.name / path.name
+    if target.exists():
+        target = target.with_name(f"{uuid.uuid4().hex[:8]}-{path.name}")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    os.replace(path, target)
+    os.utime(target)  # the time until it is deleted starts now
+    log.warning("media file without an episode moved to %s", target)
+
+
 def reconcile_media(settings: Settings | None = None) -> tuple[int, int]:
     """Match media files and database at worker start (ADR 0024).
 
     Backups do not contain media, so after a restore the database and data/media can differ:
-    a ready episode without its file is queued for a new download, and a media file or station
-    folder that no episode refers to is deleted. Returns (requeued, deleted files).
+    a ready episode without its file is queued for a new download, and a media file
+    that no episode refers to is deleted. Only files of feed stations are deleted: others can
+    be uploads and go to data/media/unassigned. Returns (requeued, deleted files).
     Run it only while no download or conversion runs.
     """
     settings = settings or get_settings()
@@ -1502,38 +1721,48 @@ def reconcile_media(settings: Settings | None = None) -> tuple[int, int]:
             upload_path(episode.station_id, episode.source_url, settings)
             for episode in db.scalars(
                 select(Episode).where(
-                    Episode.status.in_(("pending", "downloading")),
+                    Episode.status.in_(("pending", "downloading", "failed")),
                     Episode.source_url.startswith(UPLOAD_PREFIX),
                 )
             )
         }
         for episode in db.scalars(select(Episode).where(Episode.filename.is_not(None))):
             path = episode_path(episode, settings)
+            if (
+                episode.status == "failed"
+                and is_upload(episode.source_url)
+                and path is not None
+                and path.is_file()
+            ):
+                episode.status = "ready"
+                episode.error = ""
             if episode.status == "ready" and (path is None or not path.is_file()):
                 requeue_download(episode, "media file was missing; downloading again")
                 requeued += 1
-                continue
+                if not episode.filename:
+                    continue
             if episode.cached_at is not None and (path is None or not path.is_file()):
                 drop_cached(episode)
                 continue
             known.add((str(episode.station_id), episode.filename or ""))
+        feed_stations = {
+            str(sid) for sid in db.scalars(select(Station.id).where(Station.feed_url != ""))
+        }
         db.commit()
     deleted = 0
     for folder in settings.media_dir.iterdir():
         if not folder.is_dir() or not folder.name.isdigit():
             continue
-        if folder.name not in station_ids:
-            deleted += sum(1 for p in folder.glob("*.mp3") if p.is_file())
-            shutil.rmtree(folder, ignore_errors=True)
-            continue
-        for path in folder.glob("*.mp3"):
-            if path.is_file() and (folder.name, path.name) not in known:
+        for path in [*folder.glob("*.mp3"), *folder.glob("*.upload")]:
+            if not path.is_file() or path in waiting or (folder.name, path.name) in known:
+                continue
+            if folder.name in feed_stations:
                 path.unlink(missing_ok=True)
                 deleted += 1
-        for path in folder.glob("*.upload"):
-            if path not in waiting:
-                path.unlink(missing_ok=True)
-                deleted += 1
+            else:
+                _set_aside(path, settings)
+        if folder.name not in station_ids and not any(folder.iterdir()):
+            folder.rmdir()
     if requeued or deleted:
         log.info(
             "media check: %d episodes without file queued for download, %d unused files deleted",

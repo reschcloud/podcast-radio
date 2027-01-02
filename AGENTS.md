@@ -95,8 +95,8 @@ docker compose -f compose.yaml -f compose.dev.yaml run --rm --entrypoint pytest 
   `PODCAST_RADIO_PODCAST_SEARCH=false`.
 - `app/updatecheck.py` – daily GitHub release check; `app/notify.py` – Telegram
   notifications for disruptions (bot token and chat ID are settings in the DB, editable in
-  Settings → Telegram; empty = off) with a 60-minute per-key cooldown stored in
-  `notification_state`;
+  Settings → Telegram; empty = off): lasting problems once, single events with a 60-minute
+  per-key cooldown, both stored in `notification_state` (ADR 0035);
   `app/security.py` – session key derivation and password fingerprint; the GUI password comes
   from `.env` (ADR 0029); `app/passkeys.py` – passkeys (WebAuthn, ADR 0030).
 - `app/streamcache.py` – loads missing episodes ahead for stations with listeners (ADR 0034).
@@ -136,7 +136,9 @@ docker compose -f compose.yaml -f compose.dev.yaml run --rm --entrypoint pytest 
 - **Stations with own files** (ADR 0032): `Station.own_files` = no feed URL and not the Mix
   station. Their episodes have the source `upload:<id>`; the original waits as
   `data/media/<station id>/<id>.upload` until the worker converted it. Nothing deletes uploaded
-  episodes automatically, and nothing may set one to `pending` without its `.upload` file.
+  episodes automatically, and nothing may set one to `pending` without its `.upload` file. A failed
+  conversion keeps the original; files that can be uploads move to `data/media/unassigned/`.
+  The worker deletes both after 7 days (`uploads.delete_unusable`, ADR 0036).
   Queries over feed stations filter `Station.feed_url != ""`.
 - **Setup status** (`admin._station_setup`): the steps feed, list, download, play of a new
   station come from the database plus `activity.feed_read()`; the station page and the list
@@ -162,6 +164,13 @@ docker compose -f compose.yaml -f compose.dev.yaml run --rm --entrypoint pytest 
 - **Ticker in the player:** with `show_now_playing` on, the tile of the selected station shows the
   episode title as a ticker (`setTicker` in `app.js`, static with reduced motion). Its 12 px text
   is the one exception from the single text size.
+- **One save button per page** (`data-save`, `app.js`): it is off without changes, and with
+  changes its row stays at the bottom of the window (`.save-dock`). The fields of the settings
+  page belong to one form by `form="settings-form"`; `settings_save` saves all or nothing. Put a
+  new setting there, not into its own form. Actions (test, convert, check) have their own form.
+- **Constant layout on phones:** zoom is off on purpose (viewport meta tag, `touch-action`).
+  Grid columns with text that does not wrap need `minmax(0, 1fr)`. The top bar is translucent
+  with a blur; do not give it an opaque background.
 - **Templates escape by default and CSP forbids inline JS/style.** Put JS in
   `app/static/app.js`/`theme.js`; design tokens live in `app/static/style.css` (one text size,
   one accent, flat surfaces, status colors only for state per DESIGN.md).
@@ -191,8 +200,13 @@ docker compose -f compose.yaml -f compose.dev.yaml run --rm --entrypoint pytest 
   the feed refresh would download it again). `stations.auto_deleted` counts for the list
   (blue icon, only with the switch on). "ready/total" includes `deleted` rows in the total.
   Downloads run newest first. `feeds.downloads_blocked()` drives the red dot and the warnings in
-  the admin pages. Low storage is logged once when it starts and once when it ends
-  (`feeds.log_storage_state`).
+  the admin pages. Low storage is logged once when it starts and once when it ends, with a
+  distance of 10 % (`feeds.log_storage_state`, setting `storage_state`).
+- **Episodes that do not fit** (ADR 0035): `episodes.needed_bytes` holds the size. Check it with
+  `make_room` before any request; raise `StorageLowError` with `needed`. Anything that resets an
+  episode to `pending` by hand clears it. Check the room for the MP3 before each conversion.
+- **Episode rows can change during a download:** SQLite gives the ID of a deleted row to a new one.
+  Compare the GUID before a result is stored.
 - **Stream cache** (ADR 0034): an episode with `cached_at` has a file but keeps the status
   `deleted` or `pending`. Use `ready_ids` for stored episodes only; code that plays accepts both.
   Insert into the live timeline only with `playback.insert_next`, never before the place that
@@ -216,7 +230,8 @@ docker compose -f compose.yaml -f compose.dev.yaml run --rm --entrypoint pytest 
 - **Episode limit** (`settings.episode_limit`, default 20, 0 = unlimited) lives in the
   `settings` table, is editable in Settings, and is enforced by
   `feeds.enforce_episode_limits` / `feeds.enforce_station_limit` (newest by `published_at`
-  then id; older rows and media files are deleted). It runs after refresh, at worker start,
+  then id; older rows and media files are deleted). A refresh adds only entries that the limit
+  keeps (`feeds._within_limit`). It runs after refresh, at worker start,
   and when the setting is saved. `tests/test_features.py` covers it.
 - **Mix station** (`is_mix=True`, slug `mix`, reserved for normal stations) is created and
   removed by `app/mix.py:sync_mix_station` based on the count of enabled normal stations
@@ -229,7 +244,7 @@ docker compose -f compose.yaml -f compose.dev.yaml run --rm --entrypoint pytest 
   media and pre-migration backups. `setup.sh` backups archive `data/` without `data/media`
   and `data/tmp` (`BACKUP_EXCLUDE`, ADR 0024); a restore keeps `data/media`, and
   `feeds.reconcile_media` at worker start queues ready episodes without a file for a new
-  download and deletes media files no episode refers to.
+  download and deletes media files of feed stations that no episode refers to.
 - **`setup.sh` cleans up before it writes** (ADR 0031): surplus backups and old images of this app
   first, then the check of the free space. A rollback checks the archive before it deletes data.
 - **Never commit `.env`, secrets, `data/`, `backups/` or real personal data.** The repo is
@@ -253,8 +268,9 @@ docker compose -f compose.yaml -f compose.dev.yaml run --rm --entrypoint pytest 
   of pending downloads (ADR 0025).
 - **Telegram notifications** (ADR 0015) never log the bot token (`httpx`/`httpcore`
   loggers are set to WARNING in lifespan) and never send it to the browser: the settings
-  field is write-only (empty keeps the stored token). `notify_disruption` throttles repeated
-  keys via `notification_state`.
+  field is write-only (empty keeps the stored token). Use `condition_started` /
+  `condition_ended` for a problem that lasts, never `notify_disruption` in a loop or a retry
+  (ADR 0035).
 - **Container** (ADR 0020): `compose.yaml` runs read-only with all capabilities dropped
   except those the entrypoint needs for `chown` and `setpriv`. Do not write outside `/data`
   and `/tmp`. The entrypoint trusts proxy headers from 127.0.0.1 and the Docker gateway or

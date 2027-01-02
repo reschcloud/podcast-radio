@@ -312,6 +312,7 @@ EVENT_ICONS = {
     "storage_ok": "load-high",
     "storage_pruned": "delete",
     "storage_prune_insufficient": "load-high",
+    "episode_no_room": "load-high",
     "worker_error": "alert",
     "update_available": "download-active",
 }
@@ -435,6 +436,15 @@ def event_text(event: dict) -> tuple[str, str]:
         return (
             t("Storage is low, and deleting old episodes cannot free enough space."),
             "",
+        )
+    if kind == "episode_no_room":
+        return (
+            t("Not enough storage for {title} ({station}).", title=title, station=station),
+            t(
+                "The episode needs {needed} MB, {room} MB are available above the reserve.",
+                needed=data.get("needed_mb", 0),
+                room=data.get("room_mb", 0),
+            ),
         )
     if kind == "worker_error":
         return t("Background work failed."), message

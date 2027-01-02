@@ -11,11 +11,12 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
 from datetime import timedelta
 
 from sqlalchemy import select
 
-from . import appsettings, events, feeds, notify, stats, streamcache, updatecheck
+from . import appsettings, events, feeds, notify, stats, streamcache, updatecheck, uploads
 from .config import Settings, get_settings
 from .db import SessionLocal
 from .models import Episode, Station, utcnow
@@ -26,6 +27,9 @@ log = logging.getLogger(__name__)
 # /healthz reports an error when the worker made no progress for this long. Downloads,
 # feed reads and transcoding report progress continuously (feeds.touch).
 STALE_AFTER_SECONDS = 15 * 60
+# A background error is over after this many good ticks in a row.
+GOOD_TICKS = 10
+CLEAN_UP_SECONDS = 3600.0
 
 
 class Worker:
@@ -33,6 +37,8 @@ class Worker:
         self._stop = threading.Event()
         self._wake = threading.Event()
         self._thread: threading.Thread | None = None
+        self._good_ticks = GOOD_TICKS
+        self._clean_up_at = 0.0
 
     @property
     def running(self) -> bool:
@@ -78,20 +84,35 @@ class Worker:
         while not self._stop.is_set():
             try:
                 self._tick(settings)
+                self._tick_ok()
             except Exception as exc:
                 log.exception("background worker tick failed")
-                events.record(
-                    "worker_error",
-                    "error",
-                    message=f"{type(exc).__name__}: {str(exc)[:250]}",
-                )
-                notify.notify_disruption(
-                    "worker",
-                    f"Background work failed ({type(exc).__name__}). See the container log.",
-                )
+                try:
+                    self._tick_failed(exc)
+                except Exception:
+                    log.exception("reporting the background error failed")
             feeds.touch()
             self._wake.wait(settings.worker_interval_seconds)
             self._wake.clear()
+
+    def _tick_ok(self) -> None:
+        self._good_ticks = min(GOOD_TICKS, self._good_ticks + 1)
+        if self._good_ticks == GOOD_TICKS:
+            notify.condition_ended("worker")
+
+    def _tick_failed(self, exc: Exception) -> None:
+        """Report an error once until the work runs again, not on every tick."""
+        if self._good_ticks >= GOOD_TICKS:
+            events.record(
+                "worker_error",
+                "error",
+                message=f"{type(exc).__name__}: {str(exc)[:250]}",
+            )
+        self._good_ticks = 0
+        notify.condition_started(
+            "worker",
+            f"Background work failed ({type(exc).__name__}). See the container log.",
+        )
 
     def _startup(self, settings: Settings) -> None:
         feeds.cleanup_temp(settings)
@@ -136,6 +157,10 @@ class Worker:
                 feeds.refresh_station(station_id)
             except Exception as exc:
                 log.info("refresh of station %s failed: %s", station_id, exc)
+        if time.monotonic() >= self._clean_up_at:
+            self._clean_up_at = time.monotonic() + CLEAN_UP_SECONDS
+            uploads.delete_stale_parts(settings.tmp_dir)
+            uploads.delete_unusable(settings)
         feeds.log_storage_state(feeds.storage_info(settings), settings)
         try:
             # Before the normal downloads: somebody listens and waits for it.

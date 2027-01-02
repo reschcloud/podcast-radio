@@ -199,13 +199,17 @@ def resolve_live(station_id: int, now: datetime | None = None) -> LivePosition |
                 _init_state(db, state, station_id, now, base + len(playlist))
                 base, playlist = _load_playlist(state)
 
-            if (
-                not playlist
-                or state.position < 0
-                or state.position >= len(playlist)
-                or playlist[state.position] not in ready
-            ):
+            if not playlist or state.position < 0 or state.position >= len(playlist):
                 restart()
+            elif playlist[state.position] not in ready:
+                # Only the live episode is gone: go on with the rest of the round.
+                rest = range(state.position + 1, len(playlist))
+                following = next((i for i in rest if playlist[i] in ready), None)
+                if following is None:
+                    restart()
+                else:
+                    state.position = following
+                    state.started_at = now
 
             started = as_utc(state.started_at) or now
             if started > now + timedelta(seconds=5):
@@ -262,10 +266,13 @@ def _next_free_index(
         seconds=appsettings.get_int(db, "prebuffer_seconds", settings.prebuffer_seconds)
         + INSERT_MARGIN_SECONDS
     )
+    playable = cached_ids(db).union(ready_ids(db, state.station_id))
     end = as_utc(state.started_at) or now
     index = state.position
     while index < len(playlist):
-        end += timedelta(seconds=_episode_duration(db, playlist[index], settings))
+        # Streams skip entries without a file, so these take no time.
+        if playlist[index] in playable:
+            end += timedelta(seconds=_episode_duration(db, playlist[index], settings))
         index += 1
         if end >= horizon:
             break
@@ -301,6 +308,18 @@ def insert_next(station_id: int, episode_id: int) -> bool:
             state.updated_at = utcnow()
             db.commit()
             return True
+
+
+def playing_ids(station_ids: list[int]) -> set[int]:
+    """The live and the next entry of these stations."""
+    ids: set[int] = set()
+    with SessionLocal() as db:
+        for station_id in station_ids:
+            state = db.get(StationState, station_id)
+            if state is not None:
+                playlist = _load_playlist(state)[1]
+                ids.update(playlist[max(0, state.position) : state.position + 2])
+    return ids
 
 
 def cached_in_use(cached: set[int]) -> set[int]:

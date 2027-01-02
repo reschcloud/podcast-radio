@@ -273,6 +273,7 @@ def _station_detail_render(
         "station_detail.html",
         title=station.title,
         station=_station_dict(station),
+        keep_unusable_days=feeds.KEEP_UNUSABLE_DAYS,
         episodes=episodes,
         form=form,
         errors=errors or {},
@@ -780,7 +781,7 @@ def station_retry(
 ):
     verify_csrf(request, {"_csrf": csrf_token})
     station = db.get(Station, station_id)
-    if station is None or not station.feed_url:
+    if station is None or station.is_mix:
         return render(
             request,
             "error.html",
@@ -792,11 +793,19 @@ def station_retry(
     episodes = db.scalars(
         select(Episode).where(Episode.station_id == station_id, Episode.status == status)
     ).all()
+    # An uploaded file can only be converted again while its original exists (ADR 0036).
+    episodes = [
+        episode
+        for episode in episodes
+        if not feeds.is_upload(episode.source_url)
+        or feeds.upload_path(station_id, episode.source_url).is_file()
+    ]
     for episode in episodes:
         episode.status = "pending"
         episode.error = ""
         episode.attempts = 0
         episode.next_attempt_at = None
+        episode.needed_bytes = None
     db.commit()
     worker.wake()
     kind = "station_restored" if status == "deleted" else "station_retried"
@@ -842,6 +851,7 @@ def station_delete(
     db.commit()
     # Files go only after the commit: a failed commit must not leave episodes without files.
     feeds.remove_station_media(station_id)
+    notify.forget_station(station_id)
     sync_mix_station(db)
     events.record("station_deleted", "info", title=title)
     flash(request, t("Deleted {title}.", title=title))
@@ -981,15 +991,18 @@ def _system_view(span: str, storage: feeds.StorageInfo) -> dict:
 
 @router.get("/settings", response_class=HTMLResponse)
 def settings_page(request: Request, db: Session = Depends(get_db)):
+    return _settings_page(request, db)
+
+
+def _settings_page(request: Request, db: Session, *, status_code: int = 200, **entered):
+    """The settings page; ``entered`` holds the values of a form that could not be saved."""
     settings = get_settings()
     info = feeds.storage_info(settings)
     format_info = feeds.format_status(db)
     span = request.query_params.get("range", "24h")
     if span not in stats.RANGES:
         span = "24h"
-    return render(
-        request,
-        "admin_settings.html",
+    context = dict(
         title=t("Settings"),
         update_check_enabled=updatecheck.ui_enabled(),
         update_check_env=updatecheck.env_enabled(),
@@ -1022,74 +1035,132 @@ def settings_page(request: Request, db: Session = Depends(get_db)):
         span=span,
         log_days=events.EVENT_DAYS,
     )
+    context.update(entered)
+    return render(
+        request,
+        "admin_settings.html",
+        status_code=status_code,
+        unsaved=bool(entered),
+        **context,
+    )
 
 
-@router.post("/settings/update-check")
-def settings_update_check(
-    request: Request,
-    enabled: str = Form(""),
-    csrf_token: str = Form("", alias="_csrf"),
-    db: Session = Depends(get_db),
-):
-    verify_csrf(request, {"_csrf": csrf_token})
-    updatecheck.set_ui_enabled(db, form_bool({"enabled": enabled}, "enabled"))
-    flash(request, t("Settings saved."))
-    return redirect_to(request, "/admin/settings")
+def _number(text: str, low: int, high: int) -> int | None:
+    try:
+        value = int(text.strip())
+    except ValueError:
+        return None
+    return value if low <= value <= high else None
 
 
-@router.post("/settings/episode-limit")
-def settings_episode_limit(
+def _download_limit_kbps(text: str) -> int | None:
+    try:
+        mbps = Decimal(text.strip().replace(",", "."))
+    except InvalidOperation:
+        return None
+    if not mbps.is_finite() or not 0 <= mbps <= 100:
+        return None
+    return int((mbps * 1000).to_integral_value(rounding=ROUND_HALF_UP))
+
+
+@router.post("/settings")
+def settings_save(
     request: Request,
     episode_limit: str = Form(""),
-    csrf_token: str = Form("", alias="_csrf"),
-    db: Session = Depends(get_db),
-):
-    verify_csrf(request, {"_csrf": csrf_token})
-    try:
-        limit = int(episode_limit.strip())
-    except ValueError:
-        limit = -1
-    if not 0 <= limit <= 1000:
-        flash(request, t("The episode limit must be a number between 0 and 1000."), "error")
-        return redirect_to(request, "/admin/settings")
-    appsettings.set_setting(db, "episode_limit", str(limit))
-    db.commit()
-    removed = feeds.enforce_episode_limits(limit)
-    worker.wake()
-    flash(request, t("Settings saved. {n} old episode(s) deleted.", n=removed))
-    return redirect_to(request, "/admin/settings")
-
-
-@router.post("/settings/format")
-def settings_format(
-    request: Request,
     bitrate: str = Form(""),
     channels: str = Form(""),
+    prebuffer_seconds: str = Form(""),
+    refresh_minutes: str = Form(""),
+    download_limit_mbps: str = Form(""),
+    min_free_mb: str = Form(""),
+    stream_missing: str = Form(""),
+    stream_cache_mb: str = Form(""),
+    show_now_playing: str = Form(""),
+    allow_private_networks: str = Form(""),
+    telegram_bot_token: str = Form(""),
+    telegram_chat_id: str = Form(""),
+    telegram_off: str = Form(""),
+    update_check: str = Form(""),
     csrf_token: str = Form("", alias="_csrf"),
     db: Session = Depends(get_db),
 ):
+    """Save all settings of the page together: all of them or, after an error, none."""
     verify_csrf(request, {"_csrf": csrf_token})
-    raw = bitrate.strip().lower()
-    if raw.endswith("k"):
-        raw = raw[:-1]
-    try:
-        bitrate_kbps = int(raw)
-    except ValueError:
-        bitrate_kbps = -1
-    try:
-        channel_count = int(channels.strip())
-    except ValueError:
-        channel_count = -1
-    if not 32 <= bitrate_kbps <= 320 or channel_count not in (1, 2):
-        flash(
+    limit = _number(episode_limit, 0, 1000)
+    bitrate_kbps = _number(bitrate, 32, 320)
+    channel_count = _number(channels, 1, 2)
+    download_limit = _download_limit_kbps(download_limit_mbps)
+    numbers = {
+        "prebuffer_seconds": _number(prebuffer_seconds, 5, 300),
+        "refresh_minutes": _number(refresh_minutes, 5, 10080),
+        "download_limit_kbps": download_limit,
+        "min_free_mb": _number(min_free_mb, 0, 1000000),
+        "stream_cache_mb": _number(stream_cache_mb, 100, 100000),
+    }
+    switches = {
+        "stream_missing": form_bool({"on": stream_missing}, "on"),
+        "show_now_playing": form_bool({"on": show_now_playing}, "on"),
+        "allow_private_networks": form_bool({"on": allow_private_networks}, "on"),
+    }
+    check_updates = form_bool({"on": update_check}, "on")
+    # An empty token field keeps the stored token: the page never shows it.
+    token = telegram_bot_token.strip() or (
+        appsettings.get_setting(db, "telegram_bot_token", "") or ""
+    )
+    chat_id = telegram_chat_id.strip()
+    if form_bool({"on": telegram_off}, "on"):
+        token = chat_id = ""
+
+    error = ""
+    if limit is None:
+        error = t("The episode limit must be a number between 0 and 1000.")
+    elif bitrate_kbps is None or channel_count is None:
+        error = t("The bitrate must be between 32 and 320 kBit/s, and channels must be 1 or 2.")
+    elif None in numbers.values():
+        error = t("Enter valid numbers for the stream settings.")
+    elif bool(token) != bool(chat_id):
+        error = t("Enter both a Telegram bot token and chat ID, or leave both empty.")
+    elif len(token) > 256 or len(chat_id) > 128:
+        error = t("Telegram token or chat ID is too long.")
+    if error:
+        flash(request, error, "error")
+        # Show the page with the entered values: one wrong field must not lose the others.
+        return _settings_page(
             request,
-            t("The bitrate must be between 32 and 320 kBit/s, and channels must be 1 or 2."),
-            "error",
+            db,
+            status_code=400,
+            episode_limit=episode_limit,
+            bitrate_kbps=bitrate,
+            channels=channel_count,
+            prebuffer_seconds=prebuffer_seconds,
+            refresh_minutes=refresh_minutes,
+            download_limit_mbps=download_limit_mbps,
+            min_free_mb=min_free_mb,
+            stream_cache_mb=stream_cache_mb,
+            telegram_chat_id=telegram_chat_id,
+            update_check_enabled=check_updates,
+            **switches,
         )
-        return redirect_to(request, "/admin/settings")
+
+    limit_changed = limit != appsettings.get_int(db, "episode_limit", 20)
+    appsettings.set_setting(db, "episode_limit", str(limit))
     appsettings.set_audio_format(db, bitrate_kbps, channel_count)
+    for key, number in numbers.items():
+        appsettings.set_setting(db, key, str(number))
+    for key, on in switches.items():
+        appsettings.set_bool(db, key, on)
+    appsettings.set_setting(db, "telegram_bot_token", token)
+    appsettings.set_setting(db, "telegram_chat_id", chat_id)
     db.commit()
-    flash(request, t("Settings saved."))
+    if updatecheck.env_enabled():
+        # Without it the page has no switch, and the stored choice stays.
+        updatecheck.set_ui_enabled(db, check_updates)
+    removed = feeds.enforce_episode_limits(limit) if limit_changed else 0
+    worker.wake()
+    if removed:
+        flash(request, t("Settings saved. {n} old episode(s) deleted.", n=removed))
+    else:
+        flash(request, t("Settings saved."))
     return redirect_to(request, "/admin/settings")
 
 
@@ -1115,110 +1186,6 @@ def settings_format_reencode(
         flash(request, t("All ready episodes use the current format."))
     else:
         flash(request, t("The conversion is already queued."))
-    return redirect_to(request, "/admin/settings")
-
-
-@router.post("/settings/stream")
-def settings_stream(
-    request: Request,
-    prebuffer_seconds: str = Form(""),
-    refresh_minutes: str = Form(""),
-    download_limit_mbps: str = Form(""),
-    download_limit_kbps: str = Form(""),
-    min_free_mb: str = Form(""),
-    allow_private_networks: str = Form(""),
-    show_now_playing: str = Form(""),
-    stream_missing: str = Form(""),
-    stream_cache_mb: str = Form(""),
-    csrf_token: str = Form("", alias="_csrf"),
-    db: Session = Depends(get_db),
-):
-    verify_csrf(request, {"_csrf": csrf_token})
-    try:
-        prebuffer = int(prebuffer_seconds.strip())
-        refresh = int(refresh_minutes.strip())
-        min_free = int(min_free_mb.strip())
-        cache_mb = int(stream_cache_mb.strip() or appsettings.get_int(db, "stream_cache_mb", 500))
-    except ValueError:
-        prebuffer = refresh = min_free = cache_mb = -1
-    download_limit = -1
-    mbps_text = download_limit_mbps.strip()
-    kbps_text = download_limit_kbps.strip()
-    if mbps_text:
-        try:
-            mbps = Decimal(mbps_text.replace(",", "."))
-            if not mbps.is_finite() or mbps < 0 or mbps > Decimal("100"):
-                raise InvalidOperation
-            download_limit = int((mbps * 1000).to_integral_value(rounding=ROUND_HALF_UP))
-        except (InvalidOperation, ValueError):
-            download_limit = -1
-    elif kbps_text:
-        # Legacy form field from older pages; still accepted in kBit/s.
-        try:
-            download_limit = int(kbps_text)
-        except ValueError:
-            download_limit = -1
-    valid = (
-        5 <= prebuffer <= 300
-        and 5 <= refresh <= 10080
-        and 0 <= download_limit <= 100000
-        and 0 <= min_free <= 1000000
-        and 100 <= cache_mb <= 100000
-    )
-    if not valid:
-        flash(request, t("Enter valid numbers for the stream settings."), "error")
-        return redirect_to(request, "/admin/settings")
-    appsettings.set_setting(db, "prebuffer_seconds", str(prebuffer))
-    appsettings.set_setting(db, "refresh_minutes", str(refresh))
-    appsettings.set_setting(db, "download_limit_kbps", str(download_limit))
-    appsettings.set_setting(db, "min_free_mb", str(min_free))
-    appsettings.set_setting(db, "stream_cache_mb", str(cache_mb))
-    appsettings.set_bool(db, "stream_missing", form_bool({"on": stream_missing}, "on"))
-    appsettings.set_bool(
-        db,
-        "allow_private_networks",
-        form_bool({"allow_private_networks": allow_private_networks}, "allow_private_networks"),
-    )
-    appsettings.set_bool(db, "show_now_playing", form_bool({"show": show_now_playing}, "show"))
-    db.commit()
-    worker.wake()
-    flash(request, t("Settings saved."))
-    return redirect_to(request, "/admin/settings")
-
-
-@router.post("/settings/telegram")
-def settings_telegram(
-    request: Request,
-    telegram_bot_token: str = Form(""),
-    telegram_chat_id: str = Form(""),
-    telegram_off: str = Form(""),
-    csrf_token: str = Form("", alias="_csrf"),
-    db: Session = Depends(get_db),
-):
-    verify_csrf(request, {"_csrf": csrf_token})
-    if form_bool({"telegram_off": telegram_off}, "telegram_off"):
-        appsettings.set_setting(db, "telegram_bot_token", "")
-        appsettings.set_setting(db, "telegram_chat_id", "")
-        db.commit()
-        flash(request, t("Telegram notifications are off."))
-        return redirect_to(request, "/admin/settings")
-    # An empty token field keeps the stored token: the page never shows it.
-    token = telegram_bot_token.strip() or (
-        appsettings.get_setting(db, "telegram_bot_token", "") or ""
-    )
-    chat_id = telegram_chat_id.strip()
-    if (token and not chat_id) or (chat_id and not token):
-        flash(
-            request, t("Enter both a Telegram bot token and chat ID, or leave both empty."), "error"
-        )
-        return redirect_to(request, "/admin/settings")
-    if len(token) > 256 or len(chat_id) > 128:
-        flash(request, t("Telegram token or chat ID is too long."), "error")
-        return redirect_to(request, "/admin/settings")
-    appsettings.set_setting(db, "telegram_bot_token", token)
-    appsettings.set_setting(db, "telegram_chat_id", chat_id)
-    db.commit()
-    flash(request, t("Settings saved."))
     return redirect_to(request, "/admin/settings")
 
 
